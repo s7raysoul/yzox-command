@@ -48,7 +48,8 @@ export function phrasePassageArchitectes(r: ResultatPassage): string {
   if (searched === 0) {
     if (r.arret) return r.arret;
     if (errors.length > 0) return `Aucune recherche aboutie : ${errors[0]}`;
-    return linked > 0 ? `${linked} projets reliés à leur architecte ; aucune coordonnée à chercher.` : "Aucune coordonnée à chercher.";
+    if (linked === 1) return "1 projet relié à son architecte ; aucune coordonnée à chercher.";
+    return linked > 1 ? `${linked} projets reliés à leur architecte ; aucune coordonnée à chercher.` : "Aucune coordonnée à chercher.";
   }
   return [
     `${searched} ${s(searched, "fiche cherchée", "fiches cherchées")} : ${found} ${s(found, "e-mail trouvé", "e-mails trouvés")}, ${foundPhone} ${s(foundPhone, "téléphone trouvé", "téléphones trouvés")}, ${nothing} sans rien${failed > 0 ? `, ${failed} ${s(failed, "échec", "échecs")}` : ""}.`,

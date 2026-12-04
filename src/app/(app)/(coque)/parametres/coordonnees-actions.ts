@@ -20,6 +20,6 @@ export async function reglerPlafondCoordonnees(_prev: Etat, formData: FormData):
   if (error) return { error: error.code === "42501" ? ADMIN_ONLY : "Enregistrement impossible. Réessayez." };
   revalidatePath("/parametres");
   return {
-    message: lu.usd === 0 ? "Enregistré : plafond à 0 $, aucune recherche ne partira." : `Enregistré : la recherche s'arrête à ${dollars(lu.usd)} ce mois-ci.`,
+    message: lu.usd === 0 ? "Enregistré : plafond à 0 $, aucune recherche ne partira." : `Enregistré : la recherche s'arrête à ${dollars(lu.usd)} par mois.`,
   };
 }

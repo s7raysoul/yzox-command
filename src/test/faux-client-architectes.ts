@@ -1,6 +1,6 @@
 // Un faux client de la base pour les essais de la recherche des coordonnées (jamais importé par l'application) : des tables en
-// mémoire, les filtres simples (eq, is, in, not.is, limit), insert et update notés, et deux fonctions de la base simulées
-// (coordonnees_budget : le plafond et le registre ; coordonnees_a_chercher : la file). Aucun appel réseau.
+// mémoire, les filtres simples (eq, is, in, not.is, limit), insert et update notés, et les fonctions de la base simulées
+// avec leurs règles (coordonnees_reserver, coordonnees_solder, coordonnees_budget, coordonnees_a_chercher). Aucun appel réseau.
 
 type Ligne = Record<string, unknown>;
 
@@ -13,6 +13,8 @@ export type FauxClient = {
   lecturesDuBudget: () => number;
   /** Refus d'une écriture (table, valeurs) ; null : acceptée. */
   refuser: (table: string, valeurs: Ligne) => { code: string; message: string } | null;
+  /** Refus d'une fonction de la base (nom, paramètres) ; null : elle répond normalement. */
+  refuserRpc: (nom: string, args: Record<string, unknown>) => { code: string; message: string } | null;
 };
 
 export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fileTotal }: { budgetUsd?: number; fileTotal?: number } = {}): FauxClient {
@@ -23,21 +25,92 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
     budget: { usd: budgetUsd },
     lecturesDuBudget: () => lectures,
     refuser: () => null,
+    refuserRpc: () => null,
   };
   tables.architectes_recherches ??= [];
   const client = {
     rpc: async (nom: string, args: Record<string, unknown> = {}) => {
+      const registre = tables.architectes_recherches;
+      // Au millionième, comme les montants numeric(10, 6) de la base (pas d'écart de calcul en virgule flottante).
+      const depense = () => Math.round(registre.reduce((s, r) => s + Number(r.cout_usd ?? 0), 0) * 1e6) / 1e6;
+      const enCours = () => registre.filter((r) => r.etat === "en_cours");
       if (nom === "coordonnees_budget") {
         lectures++;
-        const depense = (tables.architectes_recherches ?? []).reduce((s, r) => s + Number(r.cout_usd ?? 0), 0);
         return {
-          data: { budget_usd: etat.budget.usd, depense_usd: depense, reste_usd: Math.max(0, etat.budget.usd - depense), recherches: tables.architectes_recherches.length },
+          data: {
+            budget_usd: etat.budget.usd,
+            depense_usd: depense(),
+            reste_usd: Math.max(0, etat.budget.usd - depense()),
+            recherches: registre.length,
+            en_cours: enCours().length,
+            en_cours_usd: enCours().reduce((s, r) => s + Number(r.cout_usd), 0),
+          },
           error: null,
         };
       }
+      if (nom === "coordonnees_reserver") {
+        // Les règles de la base (20261209100000), d'un seul tenant (le verrou de la base : ici, aucune attente au milieu).
+        const refusForce = etat.refuserRpc(nom, args);
+        if (refusForce) return { data: null, error: refusForce };
+        const fiche = (tables.architects ?? []).find((a) => a.id === args.p_fiche);
+        if (!fiche) return { data: null, error: { code: "P0002", message: "Fiche introuvable." } };
+        const reste = Math.round(Math.max(0, etat.budget.usd - depense()) * 1e6) / 1e6;
+        const cout = Number(args.p_cout_au_pire);
+        const raison = fiche.ne_plus_contacter
+          ? "ne_plus_contacter"
+          : enCours().some((r) => r.architect_id === fiche.id)
+            ? "deja_en_cours"
+            : etat.budget.usd <= 0
+              ? "plafond_a_zero"
+              : reste < cout
+                ? "plafond_atteint"
+                : null;
+        const messages: Record<string, string> = {
+          ne_plus_contacter: "Cette fiche est marquée « ne plus contacter » : ses coordonnées ne sont pas cherchées.",
+          deja_en_cours: "Une recherche est déjà en cours pour cette fiche.",
+          plafond_a_zero: "Le plafond de la recherche des coordonnées est à 0 $ : rien ne part.",
+          plafond_atteint: "Le plafond du mois ne couvre pas une recherche de plus.",
+        };
+        if (raison) return { data: { accorde: false, raison, message: messages[raison], recherche_id: null, reste_usd: reste }, error: null };
+        const id = `r${registre.length + 1}`;
+        registre.push({
+          id,
+          architect_id: fiche.id,
+          declenchee_par: args.p_declenchee_par,
+          demande: args.p_demande,
+          etat: "en_cours",
+          resultat: null,
+          cout_usd: cout,
+          cout_reserve_usd: cout,
+          modele: args.p_modele,
+        });
+        return { data: { accorde: true, raison: null, message: "Recherche réservée.", recherche_id: id, reste_usd: reste - cout }, error: null };
+      }
+      if (nom === "coordonnees_solder") {
+        const refusForce = etat.refuserRpc(nom, args);
+        if (refusForce) return { data: null, error: refusForce };
+        const ligne = registre.find((r) => r.id === args.p_recherche);
+        if (!ligne) return { data: null, error: { code: "P0002", message: "Recherche introuvable." } };
+        if (ligne.etat !== "en_cours") return { data: null, error: { code: "55000", message: "Cette recherche est déjà soldée." } };
+        if ((args.p_resultat === "echec") !== Boolean(String(args.p_erreur ?? "").trim())) return { data: null, error: { code: "22023", message: "erreur" } };
+        Object.assign(ligne, {
+          etat: "solde",
+          resultat: args.p_resultat,
+          cout_usd: Number(args.p_cout_usd),
+          jetons_entree: args.p_jetons_entree ?? 0,
+          jetons_sortie: args.p_jetons_sortie ?? 0,
+          recherches_web: args.p_recherches_web ?? 0,
+          modele: args.p_modele ?? ligne.modele,
+          erreur: args.p_erreur ?? null,
+          email_trouve: args.p_email_trouve ?? false,
+          telephone_trouve: args.p_telephone_trouve ?? false,
+          site_trouve: args.p_site_trouve ?? false,
+        });
+        return { data: { solde: true }, error: null };
+      }
       if (nom === "coordonnees_a_chercher") {
         const fiches = (tables.architects ?? [])
-          .filter((a) => (a.email == null || a.phone == null) && !a.ne_plus_contacter && a.email_checked_at == null)
+          .filter((a) => (a.email == null || a.phone == null) && !a.ne_plus_contacter && a.email_checked_at == null && !enCours().some((r) => r.architect_id === a.id))
           .map((a) => ({ id: a.id, name: a.name, nature: a.nature ?? null, manque: [a.email == null ? "email" : null, a.phone == null ? "telephone" : null].filter(Boolean), rang: "activite", lettres_en_attente: 0 }));
         return { data: { total: fileTotal ?? fiches.length, fiches: fiches.slice(0, Number(args.p_limite ?? 30)) }, error: null };
       }

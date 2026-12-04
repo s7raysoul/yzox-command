@@ -7,13 +7,25 @@
 //   - Claude Haiku 5.5 (requêtes de moins de 100 000 jetons) : 0,10 $ en entrée, 0,50 $ en sortie ; lecture du cache 0,01 $ ;
 //   - écriture dans le cache (5 minutes) : 1,25 × l'entrée, pour tous ;
 //   - recherche web (outil web_search) : 10 $ pour 1 000 recherches, en plus des jetons ; les résultats comptent comme des
-//     jetons d'entrée ; une recherche en erreur n'est pas facturée.
+//     jetons d'entrée ; une recherche en erreur n'est pas facturée ;
+//   - les autres lignes du même tableau (Fable, Opus 5 et 4.x, Sonnet 5 et 4.6, Haiku 4.5), ajoutées le 4.12.2026.
 
 /** Prix publics par million de jetons (entrée, sortie), pour estimer le coût d'un passage. */
 export const PRICES: Record<string, [number, number]> = {
   "claude-opus-5-5": [4, 20],
   "claude-sonnet-5-5": [2, 10],
   "claude-haiku-5-5": [0.1, 0.5],
+  // Les autres modèles du même tableau (même page, même date) : un repli ou un réglage de modèle peut les servir.
+  "claude-fable-5-2": [8, 40],
+  "claude-fable-5-1": [10, 50],
+  "claude-fable-5": [10, 50],
+  "claude-opus-5": [5, 25],
+  "claude-opus-4-8": [5, 25],
+  "claude-opus-4-7": [5, 25],
+  "claude-opus-4-6": [5, 25],
+  "claude-sonnet-5": [2, 10],
+  "claude-sonnet-4-6": [3, 15],
+  "claude-haiku-4-5": [1, 5],
 };
 
 /** Lecture du cache, en part du prix d'entrée (0,1 pour les modèles absents d'ici). */
@@ -21,6 +33,8 @@ const LECTURE_CACHE: Record<string, number> = {
   "claude-opus-5-5": 0.05,
   "claude-sonnet-5-5": 0.05,
   "claude-haiku-5-5": 0.1,
+  "claude-fable-5-2": 0.025,
+  "claude-fable-5-1": 0.025,
 };
 
 /** Écriture dans le cache de 5 minutes, en part du prix d'entrée. */
@@ -42,7 +56,10 @@ export type JetonsFactures = {
 
 /** Le modèle a-t-il un tarif connu ici ? (Le nom rendu par le service peut porter un suffixe : « claude-sonnet-5-5-… ».) */
 export function tarifDu(modele: string): { entree: number; sortie: number; lectureCache: number } | null {
-  const cle = Object.keys(PRICES).find((k) => modele === k || modele.startsWith(`${k}-`));
+  // La clé la plus longue d'abord : « claude-sonnet-5-5 » avant « claude-sonnet-5 ».
+  const cle = Object.keys(PRICES)
+    .sort((a, b) => b.length - a.length)
+    .find((k) => modele === k || modele.startsWith(`${k}-`));
   if (!cle) return null;
   const [entree, sortie] = PRICES[cle];
   return { entree, sortie, lectureCache: LECTURE_CACHE[cle] ?? 0.1 };
@@ -54,4 +71,17 @@ export function coutEstime(modele: string, j: JetonsFactures): number | null {
   if (!t) return null;
   const entree = j.entree + (j.cacheEcrit ?? 0) * ECRITURE_CACHE + (j.cacheLu ?? 0) * t.lectureCache;
   return (entree * t.entree + j.sortie * t.sortie) / 1_000_000 + (j.recherchesWeb ?? 0) * RECHERCHE_WEB_USD;
+}
+
+/** Le modèle le plus cher de la table (à la sortie, puis à l'entrée) : le tarif compté pour un modèle inconnu. */
+export const MODELE_LE_PLUS_CHER = Object.entries(PRICES).sort(([, a], [, b]) => b[1] - a[1] || b[0] - a[0])[0][0];
+
+/**
+ * Le coût estimé, jamais infini : un modèle absent de la table (un nom nouveau rendu par le service) est compté au tarif le
+ * plus cher de la table, et c'est dit (inconnu: true) pour que l'appelant le journalise.
+ */
+export function coutBorne(modele: string, j: JetonsFactures): { usd: number; inconnu: boolean } {
+  const connu = coutEstime(modele, j);
+  if (connu !== null) return { usd: connu, inconnu: false };
+  return { usd: coutEstime(MODELE_LE_PLUS_CHER, j)!, inconnu: true };
 }

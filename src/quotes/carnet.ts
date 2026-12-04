@@ -94,7 +94,8 @@ export async function chercherClients(supabase: Client, texte: string, limite = 
     toutLire<FicheDuCarnet & { architect_id: string | null }>((de, a) =>
       supabase.from("clients").select("id, name, email, phone, address, kind, architect_id").order("id").range(de, a),
     ),
-    toutLire<ArchitecteConnu>((de, a) => supabase.from("architects").select("id, name, email, phone, address").order("id").range(de, a)),
+    // « Ne plus contacter » : un architecte marqué n'est plus proposé comme client (décision de l'orchestrateur, 4.12.2026).
+    toutLire<ArchitecteConnu>((de, a) => supabase.from("architects").select("id, name, email, phone, address").eq("ne_plus_contacter", false).order("id").range(de, a)),
   ]);
   const repris = new Set(clients.flatMap((c) => (c.architect_id ? [c.architect_id] : [])));
   return {
@@ -132,8 +133,9 @@ export async function reprendreArchitecte(supabase: Client, userId: string, arch
   if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
   const { data: deja } = await supabase.from("clients").select("id").eq("architect_id", architectId).maybeSingle();
   if (deja) return { clientId: deja.id };
-  const { data: architecte } = await supabase.from("architects").select("id, name, email, phone, address").eq("id", architectId).maybeSingle();
+  const { data: architecte } = await supabase.from("architects").select("id, name, email, phone, address, ne_plus_contacter").eq("id", architectId).maybeSingle();
   if (!architecte) return { error: "Architecte introuvable." };
+  if (architecte.ne_plus_contacter) return { error: "Cet architecte a demandé à ne plus être contacté : il n'est pas repris comme client." };
   const { data, error } = await supabase
     .from("clients")
     .insert({

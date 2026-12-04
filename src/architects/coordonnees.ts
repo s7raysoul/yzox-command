@@ -3,25 +3,27 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchCheckedText } from "@/collectors/http";
 import type { Database } from "@/lib/database.types";
 import { IA_PAS_BRANCHEE, RECHERCHE_WEB_PAS_ACTIVEE } from "@/lib/ia";
-import { RECHERCHE_WEB_USD, coutEstime, tarifDu } from "@/lib/tarifs-ia";
+import { MODELE_LE_PLUS_CHER, RECHERCHE_WEB_USD, coutBorne, tarifDu } from "@/lib/tarifs-ia";
 import { isEmail } from "@/lib/validation";
 import { RECHERCHE_NE_PLUS_CONTACTER } from "./ne-plus-contacter";
+import { coordonneeVerifiee, estLeSiteDuBureau } from "./page";
 import { fillDraftRecipients } from "./recipients";
 import { isSafePublicUrl, isSafeToFetch } from "./safe-url";
-import { estUnMobile, pageMontreLeTelephone, telephoneEnregistre } from "./telephone";
+import { estUnMobile, telephoneEnregistre } from "./telephone";
 
 // La recherche des coordonnées d'une fiche d'architecte (bureau ou personne) : l'e-mail ET le téléphone qui lui manquent, en
 // une seule recherche (un appel, une facture), avec la recherche web du service d'IA. Demande du patron (4.12.2026).
 //
 // Règles :
-//   - rien n'est deviné : une coordonnée n'est gardée que si elle figure en toutes lettres sur la page indiquée, que
-//     l'application relit elle-même ; confiance « faible » ou page « autre » : rien ;
-//   - jamais local.ch, search.ch ni architectes.ch (leurs conditions interdisent les robots : docs/sources.md) : exclus de la
-//     recherche web, et refusés ici comme page source ;
+//   - rien n'est deviné : une coordonnée n'est gardée que si elle figure en toutes lettres sur la page indiquée, relue par
+//     l'application, à côté du nom de la fiche (src/architects/page.ts) ; confiance « faible » ou page « autre » : rien ;
+//   - jamais local.ch, search.ch ni architectes.ch, ni un relais vers eux (traducteur, cache) : exclus de la recherche web
+//     et refusés ici comme page source ;
 //   - seulement ce qui manque, jamais par-dessus une coordonnée connue (saisie à la main ou trouvée avant) ;
-//   - une personne : des coordonnées professionnelles seulement ; un doute, rien ;
+//   - une fiche qui n'est pas un bureau (personne, ou nature inconnue) : des coordonnées professionnelles seulement ;
 //   - jamais pour une fiche marquée « ne plus contacter », ni pour une collectivité (« Commune de … ») ;
-//   - chaque recherche lancée laisse une ligne au registre (architectes_recherches), échec compris, avec son coût estimé.
+//   - le plafond est tenu par la base (20261209100000) : coordonnees_reserver avant d'appeler le service (coût au pire,
+//     sous verrou, tous processus confondus), coordonnees_solder après, DANS TOUS LES CAS (bloc finally).
 
 /** Modèle de la recherche : Claude Sonnet 5.5 par défaut ; ARCHITECT_FINDER_MODEL permet d'en choisir un autre. */
 export const MODELE = process.env.ARCHITECT_FINDER_MODEL || "claude-sonnet-5-5";
@@ -32,17 +34,43 @@ export const RECHECK_DAYS = 90;
 /** Après une recherche en échec (refus, réponse coupée, erreur du service), nouvel essai automatique 7 jours plus tard. */
 export const RETRY_FAILED_DAYS = 7;
 
-/** Au plus trois tours de conversation et trois recherches web par fiche. */
+// ——— Les bornes d'une recherche et son coût au pire ———
+//
+// Garanties par le code ou par le service (documentation de l'outil de recherche web,
+// https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool, lue le 4.12.2026) :
+//   - TOURS_MAX appels au service au plus (la boucle ci-dessous) ;
+//   - RECHERCHES_WEB_MAX recherches web en tout : max_uses « limits the number of searches in a single turn », et un tour
+//     continué après pause_turn compte les recherches des requêtes d'avant ; la boucle passe en plus max_uses = ce qui reste
+//     et ne relance pas de tour quand il ne reste rien ;
+//   - SORTIE_MAX_PAR_TOUR jetons de sortie par appel (max_tokens, réflexion comprise) ;
+//   - aucune réponse de repli : le paramètre fallbacks n'est pas envoyé (la page du repli,
+//     https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback, ne publie pas le modèle servi pour Sonnet
+//     5.5 et facture chaque essai « at the rates of the model that ran it » : un modèle plus cher n'est pas exclu).
+// PAS garantie : la taille de ce que rend la recherche web. La même page ne donne aucun paramètre pour la borner
+// (« Each web search counts as one use, regardless of the number of results returned ») ; les résultats comptent comme des
+// jetons d'entrée et sont relus tant que le modèle continue. ENTREE_AU_PIRE_PAR_TOUR est donc une MARGE, pas une borne :
+// 150 000 jetons par appel (la consigne et la fiche, quelques milliers ; trois recherches filtrées relues plusieurs fois).
+// Un coût réel au-dessus du coût au pire est soldé tel quel (c'est la vérité) et journalisé.
+
 export const TOURS_MAX = 3;
 export const RECHERCHES_WEB_MAX = 3;
-/** Réponse du modèle, par tour. */
 export const SORTIE_MAX_PAR_TOUR = 4000;
+export const ENTREE_AU_PIRE_PAR_TOUR = 150_000;
+
+// ——— Les bornes de temps ———
+/** Délai d'un appel au service avant de l'abandonner. */
+export const DELAI_APPEL_MS = 90_000;
+/** Une seule reprise automatique par le SDK (réseau, 5xx, 429). */
+export const REPRISES_SDK = 1;
+/** Tout le service pour une fiche (tous les tours, reprises comprises) : au-delà, l'appel en cours est coupé. */
+export const DELAI_SERVICE_MS = 4 * 60_000;
+/** Lecture d'une page source (redirections comprises). Deux pages au plus par fiche. */
+export const DELAI_PAGE_MS = 25_000;
 /**
- * Jetons d'entrée comptés au pire pour un tour : la consigne et la fiche (quelques milliers de jetons), plus les résultats de
- * trois recherches web (filtrés par le service). Une estimation prudente : c'est elle qui fixe le coût au pire d'une recherche,
- * donc ce qui est réservé sur le plafond avant de la lancer. Entre deux tours, le coût déjà connu est vérifié (voir plus bas).
+ * Durée au plus d'une recherche, de la réservation au solde : le service (4 min), deux pages (50 s), la base (réserver,
+ * écrire, solder) et une marge. La tâche ne lance plus de recherche quand il reste moins que cela avant sa coupure.
  */
-export const ENTREE_AU_PIRE_PAR_TOUR = 60_000;
+export const DUREE_MAX_RECHERCHE_MS = 6 * 60_000;
 
 /** Sites dont les conditions interdisent les robots (docs/sources.md) : jamais cherchés, jamais acceptés comme source. */
 export const SITES_INTERDITS = ["local.ch", "search.ch", "architectes.ch"] as const;
@@ -50,10 +78,23 @@ export const SITES_INTERDITS = ["local.ch", "search.ch", "architectes.ch"] as co
 /** Recherche web non activée pour l'organisation : aucune fiche ne peut être cherchée, le passage s'arrête. */
 export class SearchUnavailableError extends Error {}
 
-/** Le registre n'a pas pu être écrit : le coût de cette recherche ne compterait pas dans le plafond, tout s'arrête. */
-export class RegistreError extends Error {}
+/** Une réservation n'a pas pu être soldée : elle reste comptée à son coût au pire ; le passage s'arrête. */
+export class SoldeError extends Error {}
 
-/** Une recherche partie puis en échec : ce qu'elle a déjà consommé (pour le registre). */
+/** Ce qu'une recherche a consommé. appelsSansUsage : appels partis dont la consommation n'est pas connue (réseau coupé…). */
+export type Consommation = {
+  entree: number;
+  cacheEcrit: number;
+  cacheLu: number;
+  sortie: number;
+  recherchesWeb: number;
+  modele: string;
+  appelsSansUsage?: number;
+  /** Le service a répondu avec un autre modèle que celui demandé. */
+  autreModele?: boolean;
+};
+
+/** Une recherche partie puis en échec : ce qu'elle a déjà consommé (pour le solde). */
 export class RechercheEchouee extends Error {
   constructor(
     message: string,
@@ -62,8 +103,6 @@ export class RechercheEchouee extends Error {
     super(message);
   }
 }
-
-export type Consommation = { entree: number; cacheEcrit: number; cacheLu: number; sortie: number; recherchesWeb: number; modele: string };
 
 export type TypeDeSource = "site_du_bureau" | "annuaire_professionnel" | "autre";
 type Confiance = "haute" | "moyenne" | "faible";
@@ -83,29 +122,37 @@ export type Rapport = {
   note: string;
 };
 
-/** Ce que rend le service : le rapport, et ce que la recherche a consommé. */
 export type Reponse = { rapport: Rapport; consomme: Consommation };
 
 /** Le service d'IA et la lecture des pages, remplaçables dans les essais (aucun appel réel). */
 export type Dependances = {
-  demander?: (consigne: string, systeme: string) => Promise<Reponse>;
+  demander?: (consigne: string, systeme: string, signal?: AbortSignal) => Promise<Reponse>;
   lirePage?: (url: string) => Promise<string>;
 };
 
 export type Declencheur = "matin" | "bouton" | "essai";
 
-/** Le coût d'un tour au pire, au tarif du modèle (jetons seulement). */
-function coutTourAuPire(modele: string, entree = ENTREE_AU_PIRE_PAR_TOUR) {
-  return coutEstime(modele, { entree, sortie: SORTIE_MAX_PAR_TOUR }) ?? Number.POSITIVE_INFINITY;
+const consommationVide = (modele = MODELE): Consommation => ({ entree: 0, cacheEcrit: 0, cacheLu: 0, sortie: 0, recherchesWeb: 0, modele });
+
+/** Le coût d'un appel au pire, au tarif du modèle (jetons seulement) ; modèle inconnu : au tarif le plus cher. */
+export function coutTourAuPire(modele = MODELE, entree = ENTREE_AU_PIRE_PAR_TOUR) {
+  return coutBorne(modele, { entree, sortie: SORTIE_MAX_PAR_TOUR }).usd;
+}
+
+/** Le coût au pire d'une recherche : TOURS_MAX appels pleins et RECHERCHES_WEB_MAX recherches web (1,05 $ pour Sonnet 5.5). */
+export function coutAuPire(modele = MODELE): number {
+  return TOURS_MAX * coutTourAuPire(modele) + RECHERCHES_WEB_MAX * RECHERCHE_WEB_USD;
 }
 
 /**
- * Le coût au pire d'une recherche : trois tours pleins (entrée au pire, sortie au plus) et trois recherches web. Infini pour un
- * modèle sans tarif connu (src/lib/tarifs-ia.ts) : alors rien ne part, faute de pouvoir tenir le plafond.
+ * Le coût d'une consommation : au tarif du modèle servi (inconnu : au plus cher de la table, journalisé), plus le coût au
+ * pire d'un appel pour chaque appel parti dont la consommation n'est pas connue.
  */
-export function coutAuPire(modele = MODELE): number {
-  if (!tarifDu(modele)) return Number.POSITIVE_INFINITY;
-  return TOURS_MAX * coutTourAuPire(modele) + RECHERCHES_WEB_MAX * RECHERCHE_WEB_USD;
+export function coutDe(c: Consommation): number {
+  const { usd, inconnu } = coutBorne(c.modele, c);
+  if (inconnu) console.warn("Recherche des coordonnées : modèle sans tarif connu, compté au tarif le plus cher", { modele: c.modele, tarif: MODELE_LE_PLUS_CHER });
+  const total = usd + (c.appelsSansUsage ?? 0) * coutTourAuPire(c.modele);
+  return Math.round(total * 1e6) / 1e6;
 }
 
 const texteOuNull = { anyOf: [{ type: "string" }, { type: "null" }] };
@@ -153,8 +200,8 @@ export const CONSIGNE_SYSTEME = `Tu cherches les coordonnées professionnelles o
 Règles :
 - Fais au plus trois recherches web.
 - Où chercher : d'abord le site officiel du bureau ; ensuite les annuaires professionnels (SIA, REG, associations cantonales d'architectes) et les pages publiques professionnelles.
-- N'utilise jamais local.ch, search.ch ni architectes.ch, et ne les donne jamais comme source.
-- Ne retiens qu'un e-mail ou un numéro publié en toutes lettres sur une page. Ne devine jamais une coordonnée et n'en construis aucune (pas de info@ supposé à partir du nom de domaine, pas de numéro complété) : si tu ne l'as pas lue sur une page, mets null.
+- N'utilise jamais local.ch, search.ch ni architectes.ch, ni une copie ou une traduction de leurs pages, et ne les donne jamais comme source.
+- Ne retiens qu'un e-mail ou un numéro publié en toutes lettres sur une page, à côté du nom de ce bureau ou de cette personne. Ne devine jamais une coordonnée et n'en construis aucune (pas de info@ supposé à partir du nom de domaine, pas de numéro complété) : si tu ne l'as pas lue sur une page, mets null.
 - email_source_url et telephone_source_url : l'adresse exacte de la page où la coordonnée figure.
 - Pour un bureau, préfère l'adresse générale (info@, contact@, bureau@) et le numéro du bureau.
 - Pour une personne, n'accepte que des coordonnées professionnelles (celles de son bureau ou de sa page professionnelle). Une adresse ou un numéro qui semblent privés (page personnelle sans activité, petite annonce, réseau social privé) : mets null et coordonnees_privees = true. En cas de doute, null.
@@ -164,15 +211,26 @@ Règles :
 - confidence : haute si la coordonnée figure sur le site du bureau, moyenne si elle vient d'un annuaire professionnel, faible en cas de doute ou pour une autre page.
 - Termine toujours par un appel à report_contact, même si tu n'as rien trouvé.`;
 
-/** L'hôte d'une adresse est-il (ou est-il sous) un site interdit ? Une adresse illisible compte comme interdite. */
+/**
+ * Une page source refusée : un site interdit, un de ses sous-domaines, ou un relais qui y mène (traducteur
+ * « local-ch.translate.goog », cache, adresse passée en paramètre). Une adresse illisible compte comme interdite.
+ */
 export function sourceInterdite(url: string | null | undefined): boolean {
   if (!url) return false;
+  let u: URL;
   try {
-    const hote = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
-    return SITES_INTERDITS.some((s) => hote === s || hote.endsWith(`.${s}`));
+    u = new URL(url);
   } catch {
     return true;
   }
+  let complet = `${u.hostname}${u.pathname}${u.search}`.toLowerCase();
+  try {
+    complet = decodeURIComponent(complet);
+  } catch {
+    // Une adresse mal encodée : lue telle quelle.
+  }
+  // « local.ch », « local-ch » (traducteur Google), avec n'importe quoi autour sauf une lettre ou un chiffre collé devant.
+  return SITES_INTERDITS.some((s) => new RegExp(`(^|[^a-z0-9])${s.replace(".", "[.-]")}([^a-z0-9]|$)`).test(complet));
 }
 
 /** Les fiches qui ne sont ni un bureau ni une personne du métier : « Commune de … », « Ville de … », « État de … », « Canton de … ». */
@@ -186,107 +244,99 @@ export function nomDeCollectivite(nom: string | null | undefined): boolean {
   return /^(commune|ville|etat|canton)\s+(de\s|d'|du\s|des\s)/.test(n);
 }
 
-/** Texte d'une page ramené à une forme simple pour y retrouver un e-mail (entités, « [at] », protection Cloudflare). */
-function normaliserPage(html: string) {
-  const decode = html.replace(/data-cfemail="([0-9a-f]+)"/gi, (_, hex: string) => ` ${decoderCfEmail(hex)} `);
-  return decode
-    .toLowerCase()
-    .replace(/&#0*64;|&#x0*40;|&commat;|%40/g, "@")
-    .replace(/&#0*46;|&#x0*2e;|&period;/g, ".")
-    .replace(/\s*[[(]\s*at\s*[\])]\s*/g, "@")
-    .replace(/\s*[[(]\s*(?:dot|point)\s*[\])]\s*/g, ".")
-    .replace(/\s*@\s*/g, "@");
-}
-
-function decoderCfEmail(hex: string) {
-  const cle = parseInt(hex.slice(0, 2), 16);
-  let email = "";
-  for (let i = 2; i + 1 < hex.length; i += 2) email += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ cle);
-  return email;
-}
-
 /** La page, lue par l'application (jamais une adresse privée, jamais un site interdit, même après une redirection). */
 async function lirePageParDefaut(url: string) {
   return fetchCheckedText(url, async (u) => !sourceInterdite(u.href) && (await isSafeToFetch(u)));
 }
 
-/** Les pages lues pendant une recherche, une seule fois chacune. */
+/** Les pages lues pendant une recherche, une seule fois chacune, DELAI_PAGE_MS au plus. */
 function lecteur(lire: (url: string) => Promise<string>) {
   const lues = new Map<string, Promise<string | null>>();
   return (url: string) => {
-    if (!lues.has(url)) lues.set(url, lire(url).catch(() => null));
+    if (!lues.has(url)) {
+      let minuterie: ReturnType<typeof setTimeout> | undefined;
+      const delai = new Promise<null>((r) => (minuterie = setTimeout(() => r(null), DELAI_PAGE_MS)));
+      lues.set(
+        url,
+        Promise.race([lire(url).catch(() => null), delai]).finally(() => clearTimeout(minuterie)),
+      );
+    }
     return lues.get(url)!;
   };
 }
 
-/** L'e-mail figure-t-il sur la page ? */
-export function pageMontreLEmail(html: string, email: string) {
-  return normaliserPage(html).includes(email.toLowerCase());
-}
-
-function erreurDuService(e: unknown): never {
-  if (e instanceof Anthropic.APIError) {
-    if (e.status === 400 && /web.?search/i.test(e.message)) throw new SearchUnavailableError(RECHERCHE_WEB_PAS_ACTIVEE);
-    throw new Error(`Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.`);
-  }
-  throw e;
+/** Un appel au service parti mais sans réponse lisible : peut-être facturé (réseau coupé, délai, 5xx, coupure). */
+function peutEtreFacture(e: unknown) {
+  if (e instanceof Anthropic.APIUserAbortError || e instanceof Anthropic.APIConnectionError) return true;
+  if (e instanceof Anthropic.APIError) return e.status === undefined || e.status >= 500;
+  return (e as { name?: string })?.name === "AbortError";
 }
 
 /**
- * Demande au modèle, avec la recherche web, les coordonnées officielles. Trois recherches web au plus EN TOUT (pas par tour) ;
- * avant chaque tour suivant, le coût déjà connu plus un tour au pire doit tenir dans le coût au pire réservé, sinon la
- * recherche s'arrête (échec, payé jusque-là et noté au registre).
+ * Demande au modèle, avec la recherche web, les coordonnées officielles. Trois recherches web au plus EN TOUT ; avant chaque
+ * appel suivant, le coût déjà connu plus un appel au pire doit tenir dans le coût au pire réservé, sinon la recherche
+ * s'arrête (échec, payé jusque-là). signal : la coupure de toute la recherche (DELAI_SERVICE_MS).
  */
-async function demanderAuService(consigne: string, systeme: string): Promise<Reponse> {
-  const client = new Anthropic({ maxRetries: 3 });
-  // Repli côté serveur en cas de refus (non disponible pour Haiku).
-  const repli = MODELE.startsWith("claude-haiku")
-    ? {}
-    : { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const };
+export type Appeler = (params: Anthropic.MessageCreateParamsNonStreaming, options: { signal?: AbortSignal }) => Promise<Anthropic.Message>;
+
+/** Le vrai service : une reprise automatique au plus, DELAI_APPEL_MS par appel. */
+function appelerLeService(): Appeler {
+  const client = new Anthropic({ maxRetries: REPRISES_SDK, timeout: DELAI_APPEL_MS });
+  return (params, options) => client.messages.create(params, options);
+}
+
+export async function demanderAuService(consigne: string, systeme: string, signal?: AbortSignal, appeler: Appeler = appelerLeService()): Promise<Reponse> {
   const reserve = coutAuPire(MODELE);
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: consigne }];
-  const consomme: Consommation = { entree: 0, cacheEcrit: 0, cacheLu: 0, sortie: 0, recherchesWeb: 0, modele: MODELE };
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: consigne }];
+  const consomme = consommationVide();
   let relance = false;
   let entreeDernierTour = 0;
   let sortieDernierTour = 0;
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     const restantes = RECHERCHES_WEB_MAX - consomme.recherchesWeb;
     if (tour > 0) {
-      // Le prochain tour relit toute la conversation : au moins l'entrée et la sortie du tour d'avant, plus de nouveaux résultats.
-      // Trois recherches web faites sans résultat rendu : pas de tour de plus (il pourrait en lancer une quatrième).
+      // Trois recherches web faites sans résultat rendu : pas d'appel de plus (il pourrait en lancer une quatrième).
       if (restantes <= 0) throw new RechercheEchouee("Le modèle n'a pas rendu de résultat après trois recherches web.", consomme);
-      const deja = coutEstime(MODELE, consomme) ?? Number.POSITIVE_INFINITY;
+      // Le prochain appel relit toute la conversation : au moins l'entrée et la sortie du tour d'avant, plus de nouveaux résultats.
+      const deja = coutDe(consomme);
       const prochain = coutTourAuPire(MODELE, entreeDernierTour + sortieDernierTour + ENTREE_AU_PIRE_PAR_TOUR) + restantes * RECHERCHE_WEB_USD;
       if (deja + prochain > reserve) throw new RechercheEchouee("Recherche trop longue : arrêtée pour tenir le plafond.", consomme);
     }
-    const outils: Anthropic.Beta.BetaToolUnion[] = [
-      {
-        type: "web_search_20260209",
-        name: "web_search",
-        max_uses: restantes,
-        blocked_domains: [...SITES_INTERDITS],
-        user_location: { type: "approximate", country: "CH" },
-      },
-      OUTIL_RAPPORT,
-    ];
-    let message: Anthropic.Beta.BetaMessage;
+    let message: Anthropic.Message;
     try {
       // Pas de format JSON imposé (incompatible avec les citations de la recherche web) : outil strict report_contact.
-      // Choix d'outil « auto » : Sonnet 5.5 refuse un appel d'outil forcé.
-      message = await client.beta.messages
-        .create({
+      // Choix d'outil « auto » : Sonnet 5.5 refuse un appel d'outil forcé. Pas de repli (voir les bornes plus haut).
+      message = await appeler(
+        {
           model: MODELE,
           max_tokens: SORTIE_MAX_PAR_TOUR,
           system: systeme,
           messages,
-          tools: outils,
+          tools: [
+            {
+              type: "web_search_20260209",
+              name: "web_search",
+              max_uses: restantes,
+              blocked_domains: [...SITES_INTERDITS],
+              user_location: { type: "approximate", country: "CH" },
+            },
+            OUTIL_RAPPORT,
+          ],
           output_config: { effort: "low" },
-          ...repli,
-        })
-        .catch(erreurDuService);
+        },
+        { signal },
+      );
     } catch (e) {
-      if (e instanceof SearchUnavailableError) throw e;
-      throw new RechercheEchouee((e as Error).message, consomme);
+      if (e instanceof Anthropic.APIError && e.status === 400 && /web.?search/i.test(e.message)) throw new SearchUnavailableError(RECHERCHE_WEB_PAS_ACTIVEE);
+      // Parti sans réponse lisible : peut-être facturé, et le SDK a pu le reprendre une fois (REPRISES_SDK) : compté au pire.
+      if (peutEtreFacture(e)) consomme.appelsSansUsage = (consomme.appelsSansUsage ?? 0) + 1 + REPRISES_SDK;
+      const quoi =
+        e instanceof Anthropic.APIUserAbortError || (e as { name?: string })?.name === "AbortError"
+          ? "Recherche coupée : trop longue."
+          : e instanceof Anthropic.APIError
+            ? `Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.`
+            : (e as Error).message || "Erreur inconnue.";
+      throw new RechercheEchouee(quoi, consomme);
     }
     const u = message.usage;
     consomme.recherchesWeb += u.server_tool_use?.web_search_requests ?? 0;
@@ -294,7 +344,12 @@ async function demanderAuService(consigne: string, systeme: string): Promise<Rep
     consomme.cacheEcrit += u.cache_creation_input_tokens ?? 0;
     consomme.cacheLu += u.cache_read_input_tokens ?? 0;
     consomme.sortie += u.output_tokens;
-    consomme.modele = message.model || MODELE;
+    if (message.model && message.model !== MODELE) {
+      // Un autre modèle que celui demandé (aucun repli n'est demandé : c'est inattendu) : compté à son tarif, ou au plus cher.
+      consomme.autreModele = true;
+      consomme.modele = message.model;
+      console.warn("Recherche des coordonnées : réponse servie par un autre modèle", { demande: MODELE, servi: message.model, connu: tarifDu(message.model) !== null });
+    }
     entreeDernierTour = u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
     sortieDernierTour = u.output_tokens;
 
@@ -344,20 +399,19 @@ export function consignePour(
     extras.cantonsDesChantiers?.length ? `Projets dans le canton de : ${extras.cantonsDesChantiers.join(", ")}` : "",
     f.website ? `Site connu : ${f.website}` : "",
     "Pays : Suisse",
-    `Trouvez ${quoi}${f.website ? "" : ", et le site web officiel"}${personne ? " de cette personne (coordonnées professionnelles seulement)" : " de ce bureau"}.`,
+    `Trouvez ${quoi}${f.website ? "" : ", et le site web officiel"}${f.nature === "bureau" ? " de ce bureau" : " (coordonnées professionnelles seulement)"}.`,
   ]
     .filter(Boolean)
     .join("\n");
 }
 
-/** Ce qu'une réservation sur le plafond rend : la libérer, ou la raison du refus. */
-export type Reservation = { liberer: () => void } | { refus: string };
+export type RaisonRefus = "ne_plus_contacter" | "deja_en_cours" | "plafond_a_zero" | "plafond_atteint";
 
 export type ResultatRecherche = {
-  /** Rien n'a été lancé (fiche marquée, collectivité, déjà cherchée, rien ne manque, plafond, IA pas branchée). */
+  /** Rien n'a été lancé (fiche marquée, collectivité, déjà cherchée, rien ne manque, plafond, déjà en cours, IA pas branchée). */
   skipped?: string;
-  /** Rien n'est parti à cause du plafond. */
-  plafond?: boolean;
+  /** Rien n'est parti parce que la base a refusé la réservation : la raison. */
+  refus?: RaisonRefus;
   found: boolean;
   foundPhone: boolean;
   email?: string | null;
@@ -366,6 +420,10 @@ export type ResultatRecherche = {
   searches: number;
   filled: number;
   coutUsd: number;
+  /** Jetons d'entrée (cache compris) de la recherche. */
+  jetonsEntree?: number;
+  /** Servie par un autre modèle que celui demandé. */
+  autreModele?: boolean;
   note?: string;
   model?: string;
   /** Pour l'essai : le type de page de chaque coordonnée gardée, et sa confiance. */
@@ -374,23 +432,69 @@ export type ResultatRecherche = {
 
 const RIEN: Omit<ResultatRecherche, "skipped"> = { found: false, foundPhone: false, searches: 0, filled: 0, coutUsd: 0 };
 
+/** Une recherche partie puis en échec : ce qu'elle a coûté, pour le bilan du passage (l'erreur relevée le porte). */
+export class EchecPaye extends Error {
+  constructor(
+    message: string,
+    readonly coutUsd: number,
+    readonly cause: unknown,
+  ) {
+    super(message);
+  }
+}
+
+type Admin = SupabaseClient<Database>;
+
+type Solde = {
+  resultat: "trouve" | "partiel" | "rien" | "echec";
+  consomme: Consommation;
+  erreur?: string;
+  email?: boolean;
+  telephone?: boolean;
+  site?: boolean;
+};
+
+/** Le solde d'une réservation (coordonnees_solder) ; une erreur : SoldeError, journalisée (la ligne reste comptée au pire). */
+async function solder(admin: Admin, rechercheId: string, coutReserve: number, s: Solde): Promise<number> {
+  const cout = coutDe(s.consomme);
+  if (cout > coutReserve) {
+    console.warn("Recherche des coordonnées : coût réel au-dessus du coût au pire réservé", { rechercheId, coutUsd: cout, reserveUsd: coutReserve });
+  }
+  const { error } = await admin.rpc("coordonnees_solder", {
+    p_recherche: rechercheId,
+    p_resultat: s.resultat,
+    p_cout_usd: Math.min(100, cout),
+    p_jetons_entree: s.consomme.entree + s.consomme.cacheEcrit + s.consomme.cacheLu,
+    p_jetons_sortie: s.consomme.sortie,
+    p_recherches_web: Math.min(100, s.consomme.recherchesWeb),
+    p_modele: s.consomme.modele.slice(0, 100),
+    ...(s.resultat === "echec" ? { p_erreur: (s.erreur || "Erreur inconnue.").slice(0, 1000) } : {}),
+    p_email_trouve: s.email ?? false,
+    p_telephone_trouve: s.telephone ?? false,
+    p_site_trouve: s.site ?? false,
+  });
+  if (error) {
+    console.error("Recherche des coordonnées : la réservation n'a pas pu être soldée ; elle reste comptée à son coût au pire", {
+      rechercheId,
+      code: error.code ?? null,
+    });
+    throw new SoldeError("Le coût d'une recherche n'a pas pu être enregistré : le passage s'arrête (la recherche reste comptée au pire).");
+  }
+  return cout;
+}
+
 /**
  * Cherche les coordonnées qui manquent à une fiche et enregistre celles qui sont vérifiées, avec leur page source.
  *   force : le bouton de la fiche (ne regarde pas la date de la dernière recherche).
- *   reserver : réserve le coût au pire sur le plafond juste avant de lancer (src/architects/plafond.ts) ; sans réservation,
- *   rien ne part (chaque appel passe par le plafond).
- * Lève SearchUnavailableError (recherche web non activée), RegistreError (le registre n'a pas pu être écrit) ; toute autre
- * erreur de la recherche est notée (registre, date d'échec) puis relevée.
+ * Chemin : réserver (la base refuse : rien n'est appelé, la raison est rendue) → appeler le service → vérifier et écrire la
+ * fiche → solder. Le solde se fait dans tous les cas (bloc finally) : réussite, rien, échec, exception, coupure.
+ * Lève SearchUnavailableError (recherche web non activée), SoldeError (solde impossible), EchecPaye (la recherche est
+ * partie puis a échoué : son coût et sa cause).
  */
 export async function chercherCoordonnees(
-  admin: SupabaseClient<Database>,
+  admin: Admin,
   architectId: string,
-  {
-    force = false,
-    declencheePar,
-    reserver,
-    deps = {},
-  }: { force?: boolean; declencheePar: Declencheur; reserver: () => Promise<Reservation>; deps?: Dependances },
+  { force = false, declencheePar, deps = {} }: { force?: boolean; declencheePar: Declencheur; deps?: Dependances },
 ): Promise<ResultatRecherche> {
   const { data: fiche, error } = await admin
     .from("architects")
@@ -421,132 +525,135 @@ export async function chercherCoordonnees(
   });
   const demande = [...manque, ...(f.website ? [] : ["site" as const])];
 
-  const reservation = await reserver();
-  if ("refus" in reservation) return { ...RIEN, skipped: reservation.refus, plafond: true };
+  // La réservation : la base est le seul juge (plafond du mois, réservations en cours, double appui, « ne plus contacter »).
+  const coutReserve = Math.round(coutAuPire() * 1e6) / 1e6;
+  const { data: reservee, error: erreurReserve } = await admin.rpc("coordonnees_reserver", {
+    p_fiche: architectId,
+    p_cout_au_pire: coutReserve,
+    p_declenchee_par: declencheePar,
+    p_modele: MODELE,
+    p_demande: demande,
+  });
+  if (erreurReserve) throw new Error("La réservation sur le plafond a échoué : aucune recherche n'est partie.");
+  const r = (reservee ?? {}) as { accorde?: boolean; raison?: RaisonRefus; message?: string; recherche_id?: string };
+  if (!r.accorde || !r.recherche_id) {
+    return { ...RIEN, skipped: r.message || "La recherche n'a pas été accordée.", refus: r.raison ?? "plafond_atteint" };
+  }
+  const rechercheId = r.recherche_id;
 
-  let libere = false;
-  const liberer = () => {
-    if (!libere) reservation.liberer();
-    libere = true;
-  };
-  const noter = async (ligne: Omit<Database["public"]["Tables"]["architectes_recherches"]["Insert"], "architect_id" | "declenchee_par" | "demande">) => {
-    const { error: e } = await admin.from("architectes_recherches").insert({ architect_id: architectId, declenchee_par: declencheePar, demande, ...ligne });
-    // Le coût n'est pas compté dans le plafond : la réservation reste prise (rien de plus ne part sur ce passage).
-    if (e) throw new RegistreError("Le registre des recherches n'a pas pu être écrit : la recherche s'arrête pour tenir le plafond.");
-    liberer();
-  };
-  const cout = (c: Consommation) => Math.min(100, Math.round((coutEstime(c.modele, c) ?? coutAuPire(c.modele)) * 1e6) / 1e6);
-
-  let reponse: Reponse;
+  let solde: Solde | null = null;
+  let consomme: Consommation | null = null;
+  let resultatFinal: ResultatRecherche | null = null;
+  let echec: unknown = null;
   try {
-    reponse = await (deps.demander ?? demanderAuService)(consigne, CONSIGNE_SYSTEME);
+    const signal = AbortSignal.timeout(DELAI_SERVICE_MS);
+    const reponse = await (deps.demander ?? demanderAuService)(consigne, CONSIGNE_SYSTEME, signal);
+    consomme = reponse.consomme;
+    const { rapport } = reponse;
+    const lire = lecteur(deps.lirePage ?? lirePageParDefaut);
+    // Les règles de vie privée valent pour toute fiche qui n'est pas un bureau (personne, ou nature inconnue : les fiches
+    // venues des avis n'ont souvent pas de nature, et beaucoup sont des noms de personnes).
+    const pasUnBureau = f.nature !== "bureau";
+
+    /** La coordonnée, vérifiée sur sa page ; la confiance « haute » seulement sur le site du bureau (décidé ici, pas par le modèle). */
+    const verifier = async (sorte: "email" | "telephone", valeur: string, url: string | null, type: TypeDeSource | null, conf: Confiance) => {
+      if (!isSafePublicUrl(url) || sourceInterdite(url) || conf === "faible") return null;
+      if (type !== "site_du_bureau" && type !== "annuaire_professionnel") return null;
+      const site = estLeSiteDuBureau(url, f.name, f.website);
+      const page = await lire(url);
+      if (!page || !coordonneeVerifiee({ html: page, nom: f.name, sorte, valeur, siteDuBureau: site })) return null;
+      return { url, type: (site ? "site_du_bureau" : "annuaire_professionnel") as TypeDeSource, confiance: site ? "haute" : "moyenne" };
+    };
+
+    const candidatEmail = rapport.email?.trim().toLowerCase() || null;
+    let email: { valeur: string; url: string; type: TypeDeSource; confiance: string } | null = null;
+    if (manque.includes("email") && candidatEmail && isEmail(candidatEmail) && !(pasUnBureau && rapport.coordonnees_privees)) {
+      const v = await verifier("email", candidatEmail, rapport.email_source_url, rapport.email_source_type, rapport.email_confidence);
+      if (v) email = { valeur: candidatEmail, ...v };
+    }
+
+    const candidatTel = telephoneEnregistre(rapport.telephone);
+    let phone: { valeur: string; url: string; type: TypeDeSource; confiance: string } | null = null;
+    if (manque.includes("telephone") && candidatTel && !(pasUnBureau && rapport.coordonnees_privees)) {
+      const v = await verifier("telephone", candidatTel, rapport.telephone_source_url, rapport.telephone_source_type, rapport.telephone_confidence);
+      // Hors d'un bureau, un mobile n'est gardé que sur le site de son bureau (sinon il peut être privé).
+      if (v && !(pasUnBureau && estUnMobile(candidatTel) && v.type !== "site_du_bureau")) phone = { valeur: candidatTel, ...v };
+    }
+
+    const website = !f.website && isSafePublicUrl(rapport.website) && !sourceInterdite(rapport.website) ? rapport.website : null;
+
+    // La fiche : chaque écriture seulement si elle est toujours vraie (pas de coordonnée saisie entre-temps, pas marquée).
+    const maintenant = new Date().toISOString();
+    const { error: e1 } = await admin.from("architects").update({ email_checked_at: maintenant, email_search_failed_at: null }).eq("id", architectId);
+    if (e1) throw new Error("Enregistrement de la recherche impossible.");
+    let siteEcrit = false;
+    if (website) {
+      const { data } = await admin.from("architects").update({ website }).eq("id", architectId).is("website", null).select("id");
+      siteEcrit = (data ?? []).length > 0;
+    }
+    let emailEcrit = false;
+    if (email) {
+      const { data } = await admin
+        .from("architects")
+        .update({ email: email.valeur, email_source_url: email.url, email_confidence: email.confiance })
+        .eq("id", architectId)
+        .is("email", null)
+        .eq("ne_plus_contacter", false)
+        .select("id");
+      emailEcrit = (data ?? []).length > 0;
+    }
+    let telEcrit = false;
+    if (phone) {
+      const { data } = await admin
+        .from("architects")
+        .update({ phone: phone.valeur, phone_source_url: phone.url, phone_confidence: phone.confiance })
+        .eq("id", architectId)
+        .is("phone", null)
+        .eq("ne_plus_contacter", false)
+        .select("id");
+      telEcrit = (data ?? []).length > 0;
+    }
+
+    const resultat = manque.every((m) => (m === "email" ? emailEcrit : telEcrit)) ? "trouve" : emailEcrit || telEcrit ? "partiel" : "rien";
+    solde = { resultat, consomme, email: emailEcrit, telephone: telEcrit, site: siteEcrit };
+    // Jamais une lettre au destinataire corrigé à la main, jamais pour une fiche marquée (recipients.ts le vérifie aussi).
+    const filled = emailEcrit ? await fillDraftRecipients(admin, architectId).catch(() => 0) : 0;
+    resultatFinal = {
+      found: emailEcrit,
+      foundPhone: telEcrit,
+      email: emailEcrit ? email!.valeur : null,
+      phone: telEcrit ? phone!.valeur : null,
+      resultat,
+      searches: consomme.recherchesWeb,
+      filled,
+      coutUsd: coutDe(consomme),
+      jetonsEntree: consomme.entree + consomme.cacheEcrit + consomme.cacheLu,
+      autreModele: consomme.autreModele === true,
+      note: rapport.note.slice(0, 300),
+      model: consomme.modele,
+      sources: {
+        ...(emailEcrit ? { email: { type: email!.type, confiance: email!.confiance } } : {}),
+        ...(telEcrit ? { telephone: { type: phone!.type, confiance: phone!.confiance } } : {}),
+      },
+    };
   } catch (e) {
-    const consomme = e instanceof RechercheEchouee ? e.consomme : { entree: 0, cacheEcrit: 0, cacheLu: 0, sortie: 0, recherchesWeb: 0, modele: MODELE };
-    const message = (e as Error).message || "Erreur inconnue.";
-    await noter({
-      resultat: "echec",
-      erreur: message.slice(0, 1000),
-      recherches_web: Math.min(100, consomme.recherchesWeb),
-      jetons_entree: consomme.entree + consomme.cacheEcrit + consomme.cacheLu,
-      jetons_sortie: consomme.sortie,
-      cout_usd: cout(consomme),
-      modele: consomme.modele.slice(0, 100),
-    });
+    echec = e;
+    // La consommation : celle de l'échec (ce qui a été facturé jusque-là), sinon celle d'une réponse déjà reçue ; sinon le
+    // service a été appelé sans réponse connue : un appel au pire.
+    const c = e instanceof RechercheEchouee ? e.consomme : (consomme ?? { ...consommationVide(), appelsSansUsage: e instanceof SearchUnavailableError ? 0 : 1 });
+    solde = { resultat: "echec", consomme: c, erreur: (e as Error)?.message || "Erreur inconnue." };
     // Échec noté sur la fiche : le passage du matin ne relance pas chaque jour une recherche payante vouée à l'échec.
     if (!(e instanceof SearchUnavailableError)) {
       await admin.from("architects").update({ email_search_failed_at: new Date().toISOString() }).eq("id", architectId);
     }
-    throw e;
-  }
-
-  const { rapport, consomme } = reponse;
-  const lire = lecteur(deps.lirePage ?? lirePageParDefaut);
-  const personne = f.nature === "personne";
-  const sourceAcceptable = (url: string | null, type: TypeDeSource | null, conf: Confiance) =>
-    isSafePublicUrl(url) && !sourceInterdite(url) && conf !== "faible" && (type === "site_du_bureau" || type === "annuaire_professionnel");
-
-  // L'e-mail : seulement s'il manquait, lu sur sa page, jamais pour une personne quand il pourrait être privé.
-  const candidatEmail = rapport.email?.trim().toLowerCase() || null;
-  let email: string | null = null;
-  if (manque.includes("email") && candidatEmail && isEmail(candidatEmail) && !(personne && rapport.coordonnees_privees)) {
-    if (sourceAcceptable(rapport.email_source_url, rapport.email_source_type, rapport.email_confidence)) {
-      const page = await lire(rapport.email_source_url!);
-      if (page && pageMontreLEmail(page, candidatEmail)) email = candidatEmail;
+  } finally {
+    // Dans tous les cas, une seule fois : le coût réel (ou au pire quand il n'est pas connu) remplace la réservation.
+    const s = solde ?? { resultat: "echec" as const, consomme: { ...consommationVide(), appelsSansUsage: 1 }, erreur: "Recherche interrompue." };
+    const cout = await solder(admin, rechercheId, coutReserve, s);
+    if (echec) {
+      if (echec instanceof SearchUnavailableError) throw echec;
+      throw new EchecPaye((echec as Error)?.message || "Erreur inconnue.", cout, echec);
     }
   }
-
-  // Le téléphone : même règle ; chez une personne, un mobile n'est gardé que s'il est sur le site de son bureau.
-  const candidatTel = telephoneEnregistre(rapport.telephone);
-  let phone: string | null = null;
-  if (manque.includes("telephone") && candidatTel && !(personne && rapport.coordonnees_privees)) {
-    const mobilePersonnel = personne && estUnMobile(candidatTel) && rapport.telephone_source_type !== "site_du_bureau";
-    if (!mobilePersonnel && sourceAcceptable(rapport.telephone_source_url, rapport.telephone_source_type, rapport.telephone_confidence)) {
-      const page = await lire(rapport.telephone_source_url!);
-      if (page && pageMontreLeTelephone(page, candidatTel)) phone = candidatTel;
-    }
-  }
-
-  const website = !f.website && isSafePublicUrl(rapport.website) && !sourceInterdite(rapport.website) ? rapport.website : null;
-  const resultat = manque.every((m) => (m === "email" ? email : phone)) ? "trouve" : email || phone ? "partiel" : "rien";
-
-  // Le registre d'abord : le coût compte dans le plafond même si la fiche ne peut pas être écrite.
-  await noter({
-    resultat,
-    email_trouve: email !== null,
-    telephone_trouve: phone !== null,
-    site_trouve: website !== null,
-    recherches_web: Math.min(100, consomme.recherchesWeb),
-    jetons_entree: consomme.entree + consomme.cacheEcrit + consomme.cacheLu,
-    jetons_sortie: consomme.sortie,
-    cout_usd: cout(consomme),
-    modele: consomme.modele.slice(0, 100),
-  });
-
-  const maintenant = new Date().toISOString();
-  const { error: e1 } = await admin
-    .from("architects")
-    .update({ email_checked_at: maintenant, email_search_failed_at: null, ...(website ? { website } : {}) })
-    .eq("id", architectId);
-  if (e1) throw new Error("Enregistrement de la recherche impossible.");
-  // Chaque coordonnée seulement si la fiche n'en a toujours pas (une saisie à la main pendant la recherche reste).
-  let emailEcrit = false;
-  if (email) {
-    const { data } = await admin
-      .from("architects")
-      .update({ email, email_source_url: rapport.email_source_url, email_confidence: rapport.email_confidence })
-      .eq("id", architectId)
-      .is("email", null)
-      .eq("ne_plus_contacter", false)
-      .select("id");
-    emailEcrit = (data ?? []).length > 0;
-  }
-  let telEcrit = false;
-  if (phone) {
-    const { data } = await admin
-      .from("architects")
-      .update({ phone, phone_source_url: rapport.telephone_source_url, phone_confidence: rapport.telephone_confidence })
-      .eq("id", architectId)
-      .is("phone", null)
-      .select("id");
-    telEcrit = (data ?? []).length > 0;
-  }
-
-  // Jamais une lettre au destinataire corrigé à la main, jamais pour une fiche marquée (recipients.ts le vérifie aussi).
-  const filled = emailEcrit ? await fillDraftRecipients(admin, architectId) : 0;
-  return {
-    found: emailEcrit,
-    foundPhone: telEcrit,
-    email: emailEcrit ? email : null,
-    phone: telEcrit ? phone : null,
-    resultat,
-    searches: consomme.recherchesWeb,
-    filled,
-    coutUsd: cout(consomme),
-    note: rapport.note.slice(0, 300),
-    model: consomme.modele,
-    sources: {
-      ...(emailEcrit ? { email: { type: rapport.email_source_type!, confiance: rapport.email_confidence } } : {}),
-      ...(telEcrit ? { telephone: { type: rapport.telephone_source_type!, confiance: rapport.telephone_confidence } } : {}),
-    },
-  };
+  return resultatFinal!;
 }

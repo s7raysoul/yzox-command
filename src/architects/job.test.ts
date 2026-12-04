@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxClient } from "@/test/faux-client-architectes";
-import { coutAuPire, type Consommation, type Dependances, type Rapport } from "./coordonnees";
-import { runArchitectsJob, sansCollectivites } from "./job";
-import { PLAFOND_ATTEINT, PLAFOND_A_ZERO, Plafond } from "./plafond";
+import { DUREE_MAX_RECHERCHE_MS, RechercheEchouee, coutAuPire, type Consommation, type Dependances, type Rapport } from "./coordonnees";
+import { COUPURE_MS, DERNIER_DEPART_MS, MARGE_MS, runArchitectsJob, sansCollectivites } from "./job";
+import { PLAFOND_ATTEINT, PLAFOND_A_ZERO } from "./plafond";
 import { phrasePassageArchitectes, phraseRechercheUneFiche } from "./phrases";
 
-// La tâche des architectes et le plafond, sans aucun appel réel : le service d'IA et les pages sont remplacés, la base est en
-// mémoire. Fiches inventées.
+// La tâche des architectes et le plafond tenu par la base, sans aucun appel réel : le service d'IA et les pages sont
+// remplacés, la base est en mémoire (avec les règles de coordonnees_reserver et coordonnees_solder). Fiches inventées.
 
 type Ligne = Record<string, unknown>;
 
@@ -41,12 +41,12 @@ const RIEN: Rapport = {
   note: "Rien trouvé.",
 };
 
-/** Un service remplacé qui coûte `cout` dollars par recherche (en jetons d'entrée de Sonnet 5.5), après un court délai. */
-function service(coutUsd: number) {
+/** Un service remplacé qui coûte `coutUsd` dollars par recherche (en jetons d'entrée de Sonnet 5.5), après un court délai. */
+function service(coutUsd: number, { echoue = false } = {}) {
   let appels = 0;
   let enMemeTemps = 0;
   let auPlus = 0;
-  const consomme: Consommation = { entree: Math.round((coutUsd / 2) * 1_000_000), cacheEcrit: 0, cacheLu: 0, sortie: 0, recherchesWeb: 0, modele: "claude-sonnet-5-5" };
+  const consomme = (): Consommation => ({ entree: Math.round((coutUsd / 2) * 1_000_000), cacheEcrit: 0, cacheLu: 0, sortie: 0, recherchesWeb: 0, modele: "claude-sonnet-5-5" });
   const deps: Dependances = {
     demander: async () => {
       appels++;
@@ -54,7 +54,8 @@ function service(coutUsd: number) {
       auPlus = Math.max(auPlus, enMemeTemps);
       await new Promise((r) => setTimeout(r, 5));
       enMemeTemps--;
-      return { rapport: RIEN, consomme };
+      if (echoue) throw new RechercheEchouee("Réponse coupée : recherche trop longue.", consomme());
+      return { rapport: RIEN, consomme: consomme() };
     },
     lirePage: async () => "",
   };
@@ -62,39 +63,47 @@ function service(coutUsd: number) {
 }
 
 const depense = (t: Record<string, Ligne[]>) => t.architectes_recherches.reduce((s, r) => s + Number(r.cout_usd), 0);
+const toutesSoldees = (t: Record<string, Ligne[]>) => t.architectes_recherches.every((r) => r.etat === "solde");
 
-test("plafond à 0 (le réglage par défaut) : aucune recherche ne part, le résultat le dit", async () => {
+test("les bornes de temps : la dernière recherche part assez tôt pour être soldée avant la coupure de l'hébergeur", () => {
+  assert.equal(COUPURE_MS, 15 * 60_000);
+  assert.equal(DUREE_MAX_RECHERCHE_MS, 6 * 60_000);
+  assert.equal(DERNIER_DEPART_MS, 8 * 60_000);
+  assert.ok(DERNIER_DEPART_MS + DUREE_MAX_RECHERCHE_MS + MARGE_MS <= COUPURE_MS);
+});
+
+test("plafond à 0 (le réglage par défaut) : aucune recherche ne part, le résultat le dit ; le bouton aussi", async () => {
   const b = fauxClient({ architects: fiches(5) }, { budgetUsd: 0 });
   const s = service(0.1);
-  const r = await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 });
+  const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, unknown>;
   assert.equal(s.appels(), 0);
   assert.equal(b.tables.architectes_recherches.length, 0);
-  assert.equal((r as { searched: number }).searched, 0);
-  assert.equal((r as { arret?: string }).arret, PLAFOND_A_ZERO);
+  assert.equal(r.searched, 0);
+  assert.equal(r.arret, PLAFOND_A_ZERO);
   assert.equal(phrasePassageArchitectes(r as never), PLAFOND_A_ZERO);
-  // Le bouton d'une fiche aussi.
   const un = await runArchitectsJob(b.client, { architectId: "a1" }, { deps: s.deps });
-  assert.equal((un as { skipped?: string }).skipped, PLAFOND_A_ZERO);
+  assert.match(phraseRechercheUneFiche(un as never), /0 \$/);
   assert.equal(s.appels(), 0);
 });
 
-test("plafond 5 $, coût réel simulé : la tâche s'arrête sans dépasser ; une ligne au registre par recherche", async () => {
+test("plafond 5 $, coût réel simulé : la tâche s'arrête sans dépasser ; chaque recherche est soldée", async () => {
   const b = fauxClient({ architects: fiches(30) }, { budgetUsd: 5 });
   const s = service(0.4);
   const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, number | string>;
   assert.ok(depense(b.tables) <= 5, `dépensé ${depense(b.tables)}`);
+  assert.ok(toutesSoldees(b.tables));
   assert.equal(b.tables.architectes_recherches.length, s.appels(), "une ligne par recherche");
   assert.equal(r.searched, s.appels());
-  // 5 $ / 0,40 $ = 12 recherches ; la dernière n'est lancée que si le reste couvre encore son coût au pire (0,51 $).
-  assert.ok(s.appels() >= 11 && s.appels() <= 12, `${s.appels()} recherches`);
+  // Une recherche ne part que si le reste couvre son coût au pire (1,05 $) : au moins 10 recherches à 0,40 $ (4 $), au plus 12.
+  assert.ok(s.appels() >= 10 && s.appels() <= 12, `${s.appels()} recherches`);
   assert.equal(r.arret, PLAFOND_ATTEINT);
   assert.equal(r.remaining, 30 - s.appels());
-  assert.match(phrasePassageArchitectes(r as never), /fiches cherchées.*Dépensé : 4,[48]0 \$ ; reste du plafond : 0,[26]0 \$\. Le plafond du mois est atteint/);
+  assert.match(phrasePassageArchitectes(r as never), /fiches cherchées.*Dépensé : \d,\d0 \$ ; reste du plafond : \d,\d0 \$\. Le plafond du mois est atteint/);
 });
 
 test("trois recherches à la fois au coût au pire : jamais de dépassement, même quand le reste ne couvre plus qu'une recherche", async () => {
   const pire = coutAuPire();
-  for (const budget of [1, 1.2, 1.53, 2, 5]) {
+  for (const budget of [1, 1.2, 2.2, 3.15, 5]) {
     const b = fauxClient({ architects: fiches(30) }, { budgetUsd: budget });
     const s = service(pire);
     await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 });
@@ -102,7 +111,6 @@ test("trois recherches à la fois au coût au pire : jamais de dépassement, mê
     assert.equal(s.appels(), Math.floor(budget / pire + 1e-9), `plafond ${budget}`);
     assert.ok(s.auPlus() <= 3);
   }
-  // Un plafond large : trois à la fois.
   const large = fauxClient({ architects: fiches(9) }, { budgetUsd: 100 });
   const s = service(0.05);
   await runArchitectsJob(large.client, {}, { deps: s.deps, pause: 0 });
@@ -110,21 +118,39 @@ test("trois recherches à la fois au coût au pire : jamais de dépassement, mê
   assert.equal(s.auPlus(), 3);
 });
 
-test("le plafond réserve : deux réservations quand le reste n'en couvre qu'une, la seconde attend la première", async () => {
-  let reste = 1;
-  const p = new Plafond(0.51, async () => ({ budget_usd: 5, depense_usd: 5 - reste, reste_usd: reste, recherches: 0 }));
-  const r1 = await p.reserver();
-  const r2 = await p.reserver();
-  assert.ok("liberer" in r1);
-  assert.deepEqual(r2, { refus: PLAFOND_ATTEINT });
-  const attente = p.quandLibre();
-  reste = 0.8;
-  (r1 as { liberer: () => void }).liberer();
-  await attente;
-  assert.ok("liberer" in (await p.reserver()));
-  // Plafond illisible : rien ne part.
-  const illisible = new Plafond(0.51, async () => null);
-  assert.ok("refus" in (await illisible.reserver()));
+test("les échecs comptent dans le bilan : leur coût est dépensé", async () => {
+  const b = fauxClient({ architects: fiches(3) }, { budgetUsd: 5 });
+  const s = service(0.2, { echoue: true });
+  const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, number>;
+  assert.equal(r.failed, 3);
+  assert.equal(r.searched, 3);
+  assert.equal(Math.round(r.spentUsd * 100) / 100, 0.6);
+  assert.ok(toutesSoldees(b.tables));
+  assert.equal(b.tables.architectes_recherches.every((l) => l.resultat === "echec"), true);
+});
+
+test("un solde impossible arrête le passage ; la ligne reste comptée au pire", async () => {
+  const b = fauxClient({ architects: fiches(6) }, { budgetUsd: 100 });
+  b.refuserRpc = (nom) => (nom === "coordonnees_solder" ? { code: "57014", message: "délai" } : null);
+  const s = service(0.05);
+  const avant = console.error;
+  console.error = () => undefined;
+  try {
+    const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, unknown>;
+    assert.match(String(r.arret), /n'a pas pu être enregistré/);
+  } finally {
+    console.error = avant;
+  }
+  assert.ok(s.appels() <= 3, "au plus les recherches déjà parties");
+  assert.ok(b.tables.architectes_recherches.every((l) => l.etat === "en_cours" && l.cout_usd === coutAuPire()));
+});
+
+test("plus le temps : aucune recherche ne part après le dernier départ", async () => {
+  const b = fauxClient({ architects: fiches(3) }, { budgetUsd: 5 });
+  const s = service(0.05);
+  const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0, maintenant: () => Date.now() - DERNIER_DEPART_MS - 1 })) as unknown as Record<string, unknown>;
+  assert.equal(s.appels(), 0);
+  assert.match(String(r.arret), /temps du passage/);
 });
 
 test("les collectivités (« Commune de … ») sont écartées de la file et comptées ; elles ne sont jamais cherchées", async () => {
@@ -139,12 +165,21 @@ test("les collectivités (« Commune de … ») sont écartées de la file et co
   assert.deepEqual(b.tables.architectes_recherches.map((l) => l.architect_id).sort(), ["a3", "a4"]);
 });
 
-test("le bouton d'une fiche : une recherche réservée sur le plafond, « bouton » au registre ; la phrase dit ce qui a été trouvé", async () => {
+test("le bouton d'une fiche : « bouton » au registre ; un échec est dit simplement ; la phrase dit ce qui a été trouvé", async () => {
   const b = fauxClient({ architects: fiches(1) }, { budgetUsd: 5 });
   const s = service(0.02);
   const r = await runArchitectsJob(b.client, { architectId: "a1" }, { deps: s.deps });
   assert.equal(s.appels(), 1);
   assert.equal(b.tables.architectes_recherches[0].declenchee_par, "bouton");
   assert.match(phraseRechercheUneFiche(r as never), /^Aucune coordonnée officielle trouvée\./);
+  const e = fauxClient({ architects: fiches(1) }, { budgetUsd: 5 });
+  const echec = await runArchitectsJob(e.client, { architectId: "a1" }, { deps: service(0.02, { echoue: true }).deps });
+  assert.equal(phraseRechercheUneFiche(echec as never), "La recherche a échoué : Réponse coupée : recherche trop longue.");
   assert.equal(phraseRechercheUneFiche({ found: true, email: "info@atelier.invalid", foundPhone: true, phone: "026 000 12 34", filled: 2 }), "Trouvé : e-mail info@atelier.invalid, téléphone 026 000 12 34. 2 lettres complétées.");
+});
+
+test("les phrases s'accordent au singulier", () => {
+  assert.equal(phrasePassageArchitectes({ searched: 0, linked: 1 }), "1 projet relié à son architecte ; aucune coordonnée à chercher.");
+  assert.equal(phrasePassageArchitectes({ searched: 0, linked: 3 }), "3 projets reliés à leur architecte ; aucune coordonnée à chercher.");
+  assert.match(phrasePassageArchitectes({ searched: 1, found: 1, foundPhone: 1, nothing: 0, failed: 1, filled: 1, remaining: 1, spentUsd: 0.1 }), /^1 fiche cherchée : 1 e-mail trouvé, 1 téléphone trouvé, 0 sans rien, 1 échec\. 1 lettre complétée\..*1 fiche encore en attente\.$/);
 });

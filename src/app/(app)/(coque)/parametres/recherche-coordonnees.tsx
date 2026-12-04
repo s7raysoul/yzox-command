@@ -39,6 +39,12 @@ export function RechercheCoordonnees({ etat, peutChanger }: { etat: EtatRecherch
           ))}
         </dl>
       )}
+      {budget !== null && budget.en_cours > 0 && (
+        <p className="px-[18px] pb-2 text-second text-encre-2">
+          {budget.en_cours} recherche{budget.en_cours > 1 ? "s" : ""} en cours, comptée{budget.en_cours > 1 ? "s" : ""} au pire ({dollars(budget.en_cours_usd)}) dans le
+          dépensé jusqu&apos;à {budget.en_cours > 1 ? "leur" : "son"} solde.
+        </p>
+      )}
       {aZero && (
         <p className="px-[18px] pb-2 text-second font-semibold text-presse">Plafond à 0 $ : aucune recherche ne part tant qu&apos;il n&apos;est pas réglé.</p>
       )}

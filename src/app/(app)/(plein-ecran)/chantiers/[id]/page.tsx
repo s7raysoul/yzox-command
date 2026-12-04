@@ -71,7 +71,7 @@ import { EnvoiNonConfirme } from "@/app/(app)/_lettres/envoi-non-confirme";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
 import { etatRedactions, type EtatRedactions } from "./redactions";
-import { commentPart } from "./destinataires";
+import { ARCHITECTE_NE_PLUS_CONTACTER_ECRAN, commentPart, coordonneesAMontrer } from "./destinataires";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
 import { decisionDuChantier, decisionPour, decisionsParEntreprise, texteDecision, type DecisionDuChantier } from "@/app/(app)/_decisions/decision-entreprise";
 import { pourLeJournal } from "@/lib/journal";
@@ -761,11 +761,17 @@ function QuiContacter({
   const plusieurs = new Set(lettres.map((x) => x.entreprise)).size > 1 || !entreprise;
   const detail = (projet.raw as Raw | null)?.detail;
   const nom = offre ? projet.contracting_authority : (message?.recipient_name ?? architecte?.name ?? projet.architect);
-  const email = offre ? projet.contact_email : (message?.recipient_email ?? architecte?.email ?? projet.contact_email);
-  const tel = offre ? rawValue(detail, "project-info.procOfficeAddress.phone") : (message?.recipient_phone ?? architecte?.phone ?? null);
-  const adresse = offre
-    ? adresseEtLieu(rawValue(detail, "project-info.procOfficeAddress.street"), rawValue(detail, "project-info.procOfficeAddress.city"), null)
-    : (message?.recipient_address ?? architecte?.address ?? projet.architect_contact);
+  // « Ne plus contacter » : aucune coordonnée de l'architecte marqué (une phrase le dit à la place).
+  const montrees = coordonneesAMontrer({
+    marque: !offre && architecte?.ne_plus_contacter === true,
+    message: message ?? null,
+    email: offre ? projet.contact_email : (message?.recipient_email ?? architecte?.email ?? projet.contact_email),
+    tel: offre ? rawValue(detail, "project-info.procOfficeAddress.phone") : (message?.recipient_phone ?? architecte?.phone ?? null),
+    adresse: offre
+      ? adresseEtLieu(rawValue(detail, "project-info.procOfficeAddress.street"), rawValue(detail, "project-info.procOfficeAddress.city"), null)
+      : (message?.recipient_address ?? architecte?.address ?? projet.architect_contact),
+  });
+  const { email, tel, adresse } = montrees;
   return (
     <Carte titre="Qui contacter">
       {/* Le client du devis d'abord (M6) : c'est à lui que le devis est adressé. */}
@@ -805,6 +811,7 @@ function QuiContacter({
             <Info icone={Building2}>
               <p className="font-semibold">{nom}</p>
               <p className="text-second text-encre-2">{offre ? "Pouvoir adjudicateur" : "Architecte ou auteur des plans"}</p>
+              {montrees.nePlusContacter && <p className="text-second font-semibold text-presse">{ARCHITECTE_NE_PLUS_CONTACTER_ECRAN}</p>}
               {!offre && projet.architect_id && (
                 <Link href={`/architectes/${projet.architect_id}`} className="mt-1 inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
                   Voir sa fiche

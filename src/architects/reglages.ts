@@ -55,7 +55,11 @@ export async function lireEtatRecherche(supabase: Client): Promise<EtatRecherche
 
 /** Le montant saisi (« 5 », « 12,50 », « 0 ») : des dollars de 0 à 10 000, au centime ; sinon l'erreur en mots simples. */
 export function lirePlafondSaisi(texte: unknown): { usd: number } | { error: string } {
-  const t = String(texte ?? "").replace(/\s|\$|USD/gi, "").replace(",", ".");
+  // « 1'000 », « 1’000 », « 5.- », « 5,50 $ », « USD 12 » : apostrophes de milliers, « .- » final, symbole retirés.
+  const t = String(texte ?? "")
+    .replace(/\s|\$|USD|CHF|['’]/gi, "")
+    .replace(/[.,]-$/, "")
+    .replace(",", ".");
   if (!/^\d{1,5}(\.\d{1,2})?$/.test(t)) return { error: "Donnez un montant en dollars, par exemple 5 ou 12,50 (0 : aucune recherche)." };
   const usd = Number(t);
   if (usd > 10_000) return { error: "Le plafond est de 10 000 $ au plus." };
