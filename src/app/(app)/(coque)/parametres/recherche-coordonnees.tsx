@@ -1,5 +1,5 @@
 import { coutAuPire } from "@/architects/coordonnees";
-import { RESULTATS, coutMoyenConstate, type EtatRecherche } from "@/architects/reglages";
+import { RESULTATS, coutMoyenConstate, phraseDesDollars, type EtatRecherche } from "@/architects/reglages";
 import { dollars } from "@/architects/phrases";
 import { formatCount } from "@/estimates/numbers";
 import { Repli } from "@/kit/repli";
@@ -12,13 +12,14 @@ import { PlafondForm } from "./plafond-form";
  * matin et au bouton des architectes, payée au service d'IA. Le plafond du mois, ce qui a été dépensé et ce qui reste, les
  * fiches en attente, les dernières recherches (sans autre détail que le nom de la fiche, que l'équipe voit déjà).
  */
-export function RechercheCoordonnees({ etat, peutChanger }: { etat: EtatRecherche; peutChanger: boolean }) {
+export function RechercheCoordonnees({ etat, peutChanger, retour = null }: { etat: EtatRecherche; peutChanger: boolean; retour?: string | null }) {
   const { budget, enAttente, dernieres } = etat;
   const aZero = budget !== null && budget.budget_usd <= 0;
   const moyenne = coutMoyenConstate(budget);
   const apercu = budget === null ? "—" : aZero ? "Arrêtée" : `${dollars(budget.reste_usd)} restants`;
   return (
-    <Repli id="coordonnees" titre="Coordonnées des architectes" apercu={apercu}>
+    // Venu d'une fiche (« Régler le plafond ») : le panneau est ouvert d'office.
+    <Repli id="coordonnees" titre="Coordonnées des architectes" apercu={apercu} ouvert={retour !== null}>
       <p className="px-[18px] pb-2 text-second text-encre-2">
         Chaque matin, l&apos;IA cherche sur le web l&apos;e-mail et le téléphone des bureaux et des architectes qui n&apos;en ont pas. Rien
         n&apos;est deviné : une coordonnée n&apos;est gardée que si elle figure sur une page relue par l&apos;application.
@@ -57,11 +58,12 @@ export function RechercheCoordonnees({ etat, peutChanger }: { etat: EtatRecherch
             ? "Aucune fiche n'attend de recherche."
             : `${formatCount(enAttente)} fiche${enAttente > 1 ? "s" : ""} en attente d'une recherche (30 au plus par passage).`}
       </p>
+      {/* Pourquoi des dollars, la réserve d'une recherche, et un repère vrai (le coût moyen constaté, ou celui de l'essai). */}
       <p className="px-[18px] pb-2 text-second text-encre-2">
-        {`Une recherche ne part que s'il reste au moins ${dollars(coutAuPire())} sur le plafond (son coût au pire).`}
-        {moyenne ? ` Coût moyen constaté ce mois : ${dollars(moyenne.usd)} (${moyenne.n} recherche${moyenne.n > 1 ? "s" : ""} soldée${moyenne.n > 1 ? "s" : ""}).` : ""}
+        {phraseDesDollars(coutAuPire(), moyenne)}
+        {moyenne ? ` (${moyenne.n} recherche${moyenne.n > 1 ? "s" : ""} soldée${moyenne.n > 1 ? "s" : ""} ce mois.)` : ""}
       </p>
-      <PlafondForm plafond={budget?.budget_usd ?? null} readOnly={!peutChanger} />
+      <PlafondForm plafond={budget?.budget_usd ?? null} readOnly={!peutChanger} retour={retour} />
       <div className="border-t border-filet px-[18px] pt-3 pb-2">
         <h3 className="text-courant font-bold">Dernières recherches</h3>
         {dernieres.length === 0 ? (

@@ -1,5 +1,5 @@
 import { Building2, CircleHelp, Mail, MailX, Phone, UserRound } from "lucide-react";
-import { motDeLaNature, sousTitreFiche, type Fiche } from "@/architects/carnet";
+import { ficheDepuisLaListe, motDeLaNature, sousTitreFiche, type Fiche } from "@/architects/carnet";
 import { Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 
@@ -10,12 +10,13 @@ import { Pastille } from "@/kit/pastille";
  * quand on les connaît ; pour une fiche marquée, « Ne plus contacter » à leur place (sobre, en gris). Sert à la page et à
  * « Voir la suite » (navigateur).
  */
-export function LigneFiche({ fiche: f }: { fiche: Fiche }) {
+export function LigneFiche({ fiche: f, liste = "" }: { fiche: Fiche; liste?: string }) {
   const contacts = [f.email && "e-mail connu", f.phone && "téléphone connu"].filter(Boolean).join(", ");
   const Icone = f.nature === "bureau" ? Building2 : f.nature === "personne" ? UserRound : CircleHelp;
   return (
     <Ligne
-      href={`/architectes/${f.id}`}
+      // La liste d'où l'on vient (une recherche, un canton) suit : le rond retour de la fiche y ramène.
+      href={ficheDepuisLaListe(f.id, liste)}
       pastille={<Icone />}
       titre={f.name}
       titreSurDeuxLignes

@@ -19,6 +19,7 @@ export function BoutonTache({
   variante = "secondaire",
   taille = "compacte",
   large = false,
+  suiviBorne = false,
   className,
 }: {
   start: () => Promise<JobStart>;
@@ -34,9 +35,11 @@ export function BoutonTache({
   variante?: VarianteBouton;
   taille?: TailleBouton;
   large?: boolean;
+  /** Le suivi s'espace et s'arrête toujours (la recherche des coordonnées relancée d'une fiche) ; sinon, comme avant. */
+  suiviBorne?: boolean;
   className?: string;
 }) {
-  const { run, running, message, error } = useJob();
+  const { run, running, message, error } = useJob(undefined, { borne: suiviBorne });
   const note = running ? aide : (error ?? message);
   return (
     <div className={cn("flex min-w-0 flex-col items-start gap-1.5", className)}>

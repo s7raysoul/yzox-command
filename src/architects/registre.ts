@@ -57,17 +57,35 @@ export type EntrepriseRegistre = {
 /** La forme juridique d'une raison individuelle (souvent le nom et le domicile d'une personne). */
 export const FORME_INDIVIDUELLE = "Entreprise individuelle";
 
-// Les mentions que le registre ajoute à la raison sociale et qui ne font pas partie du nom (à retirer avant la clé).
-const LIQUIDATION = /\s*\b(?:en|in)\s+liquidation\b/gi;
-const SUCCURSALE = /(?<=\S)\s*[,;(]?\s*\b(?:succursale|zweigniederlassung)\b.*$/i;
+// Les mentions que le registre ajoute à la raison sociale et qui ne font pas partie du nom (à retirer avant la clé). Elles ne
+// sont reconnues qu'à la fin du nom, après une virgule, un point-virgule ou un tiret entouré d'espaces, ou entre parenthèses :
+// « Experts en liquidation SA » et « La Succursale Sàrl » gardent leur nom.
+const LIQ = String.raw`(?:en\s+liquidation|en\s+liq\.?|in\s+liquidation|in\s+liquidazione)`;
+const SUC = String.raw`(?:succursale|zweigniederlassung|niederlassung|filiale)`;
+const LIQUIDATION_ENTRE_PARENTHESES = new RegExp(String.raw`\s*\(\s*${LIQ}\s*\)`, "i");
+const LIQUIDATION_EN_FIN = new RegExp(String.raw`(?:\s*[,;]\s*|\s+[-–—]\s+|\s+)${LIQ}\s*$`, "i");
+const SUCCURSALE_APRES = new RegExp(String.raw`\s*(?:[,;]|\s[-–—]\s|\()\s*${SUC}\b.*$`, "i");
+const SUCCURSALE_EN_FIN = new RegExp(String.raw`\s+${SUC}\s*$`, "i");
+
+/** Le nom sans ses mentions, et lesquelles il portait. Le nom n'est jamais vidé : sans reste, il est gardé tel quel. */
+export function mentionsDuNom(nom: string): { net: string; liquidation: boolean; succursale: boolean } {
+  const brut = nom.replace(/\s+/g, " ").trim();
+  let net = brut;
+  const sansSuccursale = net.replace(SUCCURSALE_APRES, "").replace(SUCCURSALE_EN_FIN, "");
+  const succursale = sansSuccursale !== net && /[\p{L}\d]/u.test(sansSuccursale);
+  if (succursale) net = sansSuccursale.trim();
+  const sansLiquidation = net.replace(LIQUIDATION_ENTRE_PARENTHESES, "").replace(LIQUIDATION_EN_FIN, "").replace(/[\s,;]+$/, "");
+  const liquidation = sansLiquidation !== net && /[\p{L}\d]/u.test(sansLiquidation);
+  if (liquidation) net = sansLiquidation.trim();
+  return { net: net || brut, liquidation, succursale };
+}
 
 /**
  * Le nom sans « en liquidation » ni « succursale de … » : celui qui sert à rapprocher l'entreprise d'une fiche du carnet
  * (« Atelier Essai SA en liquidation » et « Atelier Essai SA, succursale de Genève » → « Atelier Essai SA »).
  */
 export function nomSansMention(nom: string): string {
-  const net = nom.replace(SUCCURSALE, "").replace(LIQUIDATION, "").replace(/\s+/g, " ").trim();
-  return net || nom.trim();
+  return mentionsDuNom(nom).net;
 }
 
 export type ReponseRegistre =
@@ -212,8 +230,8 @@ export function lireReponseRegistre(json: unknown): EntrepriseRegistre[] | null 
       codePostal: texte(l.cp, 10),
       localite: texte(l.localite, 100),
       canton: estUnCanton(canton) ? canton : null,
-      enLiquidation: /\b(?:en|in)\s+liquidation\b/i.test(nom),
-      succursale: SUCCURSALE.test(nom),
+      enLiquidation: mentionsDuNom(nom).liquidation,
+      succursale: mentionsDuNom(nom).succursale,
       architecture: l.archit?.value === "true" || /archit/i.test(nom),
     });
   }
@@ -334,6 +352,26 @@ export async function chercherAuRegistre(texteCherche: string, portee: Portee, d
   if (memoire.size >= MEMOIRE_MAX) memoire.delete(memoire.keys().next().value!);
   memoire.set(cle, { le: maintenant(), reponse });
   return reponse;
+}
+
+/** Le mot tel qu'il a été tapé (« Müller ») pour un mot réduit (« muller ») ; sinon le mot réduit. */
+function motTape(texte: string, mot: string): string {
+  return texte.split(/\s+/).find((t) => searchKey(t) === mot) ?? mot;
+}
+
+export type RechercheAvecRepli = { reponse: ReponseRegistre; repli: { mot: string } | null };
+
+/**
+ * La recherche, et sa relance UNE fois : plusieurs mots ne donnent rien (« prénom nom ») → le dernier mot seul (trois lettres
+ * au moins), qui trouve souvent le bureau. `repli` dit le mot gardé, pour que l'écran l'annonce. Deux requêtes au plus.
+ */
+export async function chercherAvecRepli(texteCherche: string, portee: Portee, deps: Dependances = {}): Promise<RechercheAvecRepli> {
+  const reponse = await chercherAuRegistre(texteCherche, portee, deps);
+  const mots = motsDuNom(texteCherche);
+  const dernier = mots?.at(-1);
+  if (reponse.etat !== "ok" || reponse.entreprises.length > 0 || !mots || mots.length < 2 || !dernier || dernier.length < 3) return { reponse, repli: null };
+  const mot = motTape(texteCherche, dernier);
+  return { reponse: await chercherAuRegistre(mot, portee, deps), repli: { mot } };
 }
 
 /** Relit une entreprise par son numéro IDE (au moment de l'ajouter). null : introuvable, ou registre muet. */

@@ -6,6 +6,7 @@ import {
   adresseDuCarnet,
   ajoutPropose,
   argumentsDeRecherche,
+  requeteDeLaListe,
   lireNombreMontre,
   lireFiltres,
   lireReponseChercher,
@@ -164,7 +165,7 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
             {/* Ordinateur : deux colonnes de lignes. */}
             <div className="lg:grid lg:grid-cols-2">
               {r.fiches.map((fiche) => (
-                <LigneFiche key={fiche.id} fiche={fiche} />
+                <LigneFiche key={fiche.id} fiche={fiche} liste={requeteDeLaListe(f)} />
               ))}
             </div>
             <SuiteDesFiches key={adresseDuCarnet(f)} filtres={f} dejaMontres={r.fiches.length} total={r.total} />
@@ -176,12 +177,14 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
 
       {f.q && (
         <SansErreur secours={null}>
-          <Suspense key={`${f.q}|${JSON.stringify(portee)}`} fallback={<RegistreEnAttente />}>
+          <Suspense key={`${f.q}|${JSON.stringify(portee)}`} fallback={<RegistreEnAttente reste={"reste" in portee} />}>
             <PartieRegistre
               q={f.q}
               portee={portee}
               adresseReste={"romandie" in portee ? `${adresseDuCarnet(f)}&registre=suisse` : null}
               adresseAjout={adresseAjout(f)}
+              liste={requeteDeLaListe(f)}
+              dejaMontres={r.fiches.map((x) => x.id)}
             />
           </Suspense>
         </SansErreur>
@@ -221,11 +224,13 @@ function Vide({ f, sansCanton }: { f: Filtres; sansCanton: number }) {
     );
   }
   if (f.q) {
+    // Un nom cherché : une seule ligne, sans bouton. Le registre du commerce, juste dessous, doit rester dans le premier écran
+    // du téléphone ; « Ajouter « … » » n'est proposé qu'en bas du registre (rien trouvé, ou registre muet).
     return (
-      <EtatVide icone={SearchX} titre="Rien ne correspond" action={ajouter}>
-        Essayez une partie du nom seulement{f.canton || f.nature || f.aLaMain || f.nePlusContacter ? ", ou retirez un filtre" : ""}. Regardez aussi
-        plus bas, dans le registre du commerce. S&apos;il n&apos;y est pas non plus, ajoutez-le.
-      </EtatVide>
+      <p className="flex items-center gap-2.5 px-[18px] pb-3 text-courant text-encre-2">
+        <SearchX aria-hidden className="size-5 shrink-0 stroke-2" />
+        {f.canton || f.nature || f.aLaMain || f.nePlusContacter ? "Pas dans votre carnet avec ces filtres." : "Pas encore dans votre carnet."}
+      </p>
     );
   }
   if (f.nePlusContacter) {

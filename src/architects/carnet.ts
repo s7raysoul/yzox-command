@@ -239,6 +239,8 @@ export function phraseDuCarnet(r: Pick<ReponseChercher, "total" | "avecEmail">, 
     .join(" ");
   if (r.total === 0) {
     if (!(f.q || f.canton || f.aLaMain || f.nature || f.nePlusContacter)) return "Aucun architecte pour l'instant.";
+    // Un nom cherché : le carnet n'a rien, mais le registre du commerce, plus bas, peut l'avoir (ne pas dire « aucun » tout court).
+    if (f.q) return `Rien dans votre carnet ${precisions}. Regardez dans le registre du commerce, plus bas.`;
     return `${[feminin ? "Aucune" : "Aucun", motDuCompte(1, f.nature), precisions].filter(Boolean).join(" ")}.`;
   }
   // L'ordre se dit aussi : au téléphone, la pastille « De A à Z » peut être hors de l'écran.
@@ -305,4 +307,27 @@ export function sousTitreFiche(f: Pick<Fiche, "address" | "canton" | "relevant_9
 /** Ce que la nature d'une fiche dit en mots (le lecteur d'écran, la fiche). */
 export function motDeLaNature(nature: Nature | null): string {
   return nature === "bureau" ? "Bureau" : nature === "personne" ? "Personne" : "Pas encore classé";
+}
+
+/**
+ * L'adresse d'une fiche ouverte depuis une liste du carnet (une recherche, un canton…) : `liste` (la requête de la liste,
+ * « q=…&canton=… ») suit dans `?liste=`, pour que le rond retour y ramène. `base` : l'adresse de la fiche si elle en a déjà
+ * une (« ?recherche=… »). Rien n'est ajouté pour la liste entière.
+ */
+export function ficheDepuisLaListe(id: string, liste: string, base = `/architectes/${id}`): string {
+  const propre = new URL(adresseDuCarnet(lireFiltres(Object.fromEntries(new URLSearchParams(String(liste ?? ""))))), "http://x").search.slice(1);
+  if (!propre) return base;
+  return `${base}${base.includes("?") ? "&" : "?"}liste=${encodeURIComponent(propre)}`;
+}
+
+/** Le retour d'une fiche vers la liste d'où l'on vient : relue comme une adresse du carnet (jamais une adresse libre). */
+export function retourVersLaListe(liste: string | null | undefined): string | null {
+  if (!liste) return null;
+  const adresse = adresseDuCarnet(lireFiltres(Object.fromEntries(new URLSearchParams(String(liste).slice(0, 300)))));
+  return adresse === "/architectes" ? null : adresse;
+}
+
+/** La requête d'une liste du carnet (« q=…&canton=… »), sans le nombre montré : ce que `liste` emporte. */
+export function requeteDeLaListe(f: Filtres): string {
+  return new URL(adresseDuCarnet(f), "http://x").search.slice(1);
 }

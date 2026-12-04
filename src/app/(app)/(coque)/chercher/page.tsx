@@ -1,5 +1,6 @@
 import {
   Building2,
+  Landmark,
   CalendarDays,
   ChartColumn,
   Contact,
@@ -209,6 +210,8 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
             : "Essayez une commune, le nom d'un bureau ou d'un client, ou un numéro de devis."}
         </EtatVide>
       </Carte>
+      {/* Un architecte qui n'est pas encore au carnet : la ligne qui mène au registre du commerce (aucune lecture ici). */}
+      <ChercherDansLeRegistre texte={texte} />
       {/* Les prix d'achat ne sont pas cherchés ici : la ligne qui y mène, avec le même texte. */}
       <ChercherDansLesPrixDAchat texte={texte} />
       </div>
@@ -274,6 +277,18 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
       )}
       <ChercherDansLesPrixDAchat texte={texte} />
     </div>
+  );
+}
+
+/**
+ * Le registre du commerce n'est pas lu ici (aucune lecture de plus) : une ligne mène à l'écran Architectes, où le nom tapé est
+ * cherché dans le carnet puis dans le registre.
+ */
+function ChercherDansLeRegistre({ texte }: { texte: string }) {
+  return (
+    <Carte className="lg:max-w-[640px]">
+      <Ligne href={`/architectes?q=${encodeURIComponent(texte)}`} pastille={<Landmark />} titre={`Chercher « ${texte} » dans le registre du commerce`} titreSurDeuxLignes fleche />
+    </Carte>
   );
 }
 

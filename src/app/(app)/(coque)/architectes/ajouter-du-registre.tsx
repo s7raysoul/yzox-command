@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderOpen, UserPlus } from "lucide-react";
+import { FolderOpen, MapPinPlus, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Bouton } from "@/kit/bouton";
@@ -8,38 +8,43 @@ import { useMessage } from "@/kit/message";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { ajouterDuRegistre } from "./actions";
 
+/** Ce que fait le bouton (les libellés sont décidés par l'écran avec la même règle que l'action : raisonDuRegistre). */
+export type ModeAjout = "chercher" | "carnet" | "completer" | "confirmer";
+
+const LIBELLES: Record<ModeAjout, { texte: string; lu: (nom: string) => string; enCours: string }> = {
+  chercher: { texte: "Ajouter et chercher", lu: (nom) => `Ajouter ${nom} et chercher son e-mail et son téléphone`, enCours: "Ajout…" },
+  carnet: { texte: "Ajouter au carnet", lu: (nom) => `Ajouter ${nom} au carnet`, enCours: "Ajout…" },
+  completer: { texte: "Ouvrir et ajouter l'adresse du registre", lu: (nom) => `Ouvrir la fiche de ${nom} et y ajouter l'adresse du registre`, enCours: "Ouverture…" },
+  confirmer: { texte: "C'est la même entreprise : ajouter son adresse", lu: (nom) => `C'est la même entreprise que ${nom} : ajouter son adresse à la fiche`, enCours: "Enregistrement…" },
+};
+
 /**
- * Le bouton d'une entreprise du registre du commerce : « Ajouter et chercher ses coordonnées » (la fiche est créée, la
- * recherche de l'e-mail et du téléphone part sous le plafond, puis la fiche s'ouvre) ; « Ajouter à mon carnet » pour une
- * raison individuelle ou une entreprise en liquidation (la recherche ne part pas toute seule) ; ou « Ouvrir et compléter sa fiche »
- * quand elle est déjà au carnet sans adresse ni source (complétée là où elle est vide, sans recherche payante). Un appui à la
- * fois ; une erreur se dit sous le bouton.
+ * Le bouton d'une entreprise du registre du commerce. « Ajouter et chercher » : la fiche est créée, la recherche de l'e-mail et
+ * du téléphone part (dans la limite du plafond), puis la fiche s'ouvre. « Ajouter au carnet » : la fiche est créée, sans
+ * recherche (raison individuelle, liquidation, autre activité). « Ouvrir et ajouter l'adresse du registre » : la même
+ * entreprise, déjà au carnet, complétée là où elle est vide. « C'est la même entreprise » : le patron confirme un
+ * rapprochement incertain. Un appui à la fois ; une erreur se dit sous le bouton. `liste` : la recherche d'où l'on vient.
  */
-export function AjouterDuRegistre({ uid, nom, completer = false, chercher = true }: { uid: string; nom: string; completer?: boolean; chercher?: boolean }) {
+export function AjouterDuRegistre({ uid, nom, mode, liste }: { uid: string; nom: string; mode: ModeAjout; liste: string }) {
   const router = useRouter();
   const montrer = useMessage();
   const [enCours, demarrer] = useTransition();
   const [erreur, setErreur] = useState<string | null>(null);
+  const l = LIBELLES[mode];
   const agir = () =>
     demarrer(async () => {
       setErreur(null);
-      const r = await ajouterDuRegistre(uid).catch(() => ({ error: "L'ajout n'a pas pu se faire. Vérifiez la connexion et réessayez." }));
+      const r = await ajouterDuRegistre(uid, { confirme: mode === "confirmer", liste }).catch(() => ({ error: "L'ajout n'a pas pu se faire. Vérifiez la connexion et réessayez." }));
       if ("error" in r) return setErreur(r.error);
+      if ("incertain" in r) return setErreur(r.incertain);
       montrer(r.message, { suivre: true });
       router.push(r.adresse);
     });
+  const Icone = mode === "completer" ? FolderOpen : mode === "confirmer" ? MapPinPlus : UserPlus;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1.5">
-      <Bouton
-        variante="secondaire"
-        taille="compacte"
-        icone={completer ? FolderOpen : UserPlus}
-        enCours={enCours}
-        onClick={agir}
-        aria-label={completer ? `Ouvrir et compléter la fiche de ${nom}` : chercher ? `Ajouter ${nom} et chercher ses coordonnées` : `Ajouter ${nom} à mon carnet`}
-        className="max-sm:w-full"
-      >
-        {enCours ? (completer ? "Ouverture…" : "Ajout…") : completer ? "Ouvrir et compléter sa fiche" : chercher ? "Ajouter et chercher ses coordonnées" : "Ajouter à mon carnet"}
+      <Bouton variante="secondaire" taille="compacte" icone={Icone} enCours={enCours} onClick={agir} aria-label={l.lu(nom)} className="max-sm:w-full">
+        {enCours ? l.enCours : l.texte}
       </Bouton>
       {erreur && !enCours && <Avis ton="erreur">{erreur}</Avis>}
     </div>

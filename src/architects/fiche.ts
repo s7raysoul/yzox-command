@@ -17,7 +17,7 @@ export function quiEst(nature: Nature | null): { le: string; ce: string } {
 export function phraseDuCanton(canton: string | null, source: string | null, nature: Nature | null): string {
   if (!canton) return `Choisissez-le : ${quiEst(nature).le} se retrouvera dans son canton.`;
   if (source === "main") return "Choisi à la main : il ne change plus avec l'adresse.";
-  if (source === "annuaire") return "D'après l'annuaire.";
+  if (source === "annuaire") return "D'après le registre du commerce.";
   if (source === "adresse") return `Déduit de l'adresse (${SOURCE_COURTE}).`;
   return "D'où il vient : pas connu.";
 }
@@ -123,4 +123,15 @@ export function jourAZurich(valeur: string): string {
 export function phraseSansEnqueteEnCours(aDesChantiers: boolean): string {
   const debut = aDesChantiers ? "Aucune mise à l'enquête en cours pour l'instant." : "Aucune mise à l'enquête connue pour l'instant.";
   return `${debut} Seuls les avis de Fribourg et de Neuchâtel nomment l'architecte : ceux de Vaud et de Genève ne s'y retrouvent pas.`;
+}
+
+/**
+ * La fiche n'a aucun chantier relié : une seule phrase. Pour un bureau de Vaud ou de Genève, la vraie raison (les avis de ces
+ * cantons ne donnent pas le nom de l'architecte) ; sinon, ce qui arrivera.
+ */
+export function phraseSansChantier(canton: string | null, ceci: string): string {
+  if (canton === "VD" || canton === "GE") {
+    return "Pour un bureau de Vaud ou de Genève, l'application ne peut pas encore montrer ses mises à l'enquête : les avis de ces cantons ne donnent pas le nom de l'architecte.";
+  }
+  return `Pas encore de chantier relié. Les avis de Fribourg et de Neuchâtel qui citent ${ceci} s'ajoutent ici à chaque collecte ; ceux de Vaud et de Genève ne donnent pas le nom de l'architecte.`;
 }

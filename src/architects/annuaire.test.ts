@@ -5,6 +5,9 @@ import {
   adresseApresAjout,
   ajouterDepuisLeRegistre,
   HOMONYME_EXPLICATION,
+  INCERTAIN,
+  raisonDuRegistre,
+  rapprocherTout,
   MOTS_DE_BUREAU_POUR_ESSAI,
   complementDepuisLeRegistre,
   estIndividuelle,
@@ -114,11 +117,11 @@ test("filtreDuCarnet : nom normalisé ou numéro IDE déjà pris ; rien d'autre 
   assert.equal(filtreDuCarnet([entreprise({ nom: "SA", uid: "pas un numéro" })]), null);
 });
 
-test("rapprochement : même numéro IDE ; même nom et même canton (ou canton vide) ; homonyme d'un autre canton ; autre numéro IDE déjà posé", () => {
+test("rapprochement : même numéro IDE ; même nom et même canton ; fiche sans canton incertaine ; homonyme d'un autre canton ; autre numéro IDE déjà posé", () => {
   const f = (o: Record<string, unknown>) => ({ id: "x", name_key: "atelier essai zorglub", source_nom: null, source_id: null, canton: null, ...o }) as { id: string; name_key: string; source_nom: string | null; source_id: string | null; canton: string | null };
   assert.equal(rapprochement(entreprise(), [f({ id: "b", name_key: "autre nom", source_nom: "zefix", source_id: "CHE100000001" })])?.sorte, "meme");
   assert.equal(rapprochement(entreprise(), [f({ canton: "FR" })])?.sorte, "meme");
-  assert.equal(rapprochement(entreprise(), [f({ canton: null })])?.sorte, "meme");
+  assert.equal(rapprochement(entreprise(), [f({ canton: null })])?.sorte, "incertain");
   assert.equal(rapprochement(entreprise({ canton: "VD" }), [f({ canton: "GE" })])?.sorte, "autre-canton");
   assert.equal(rapprochement(entreprise(), [f({ canton: "FR", source_nom: "zefix", source_id: "CHE100000999" })])?.sorte, "autre-entreprise");
   assert.equal(rapprochement(entreprise({ nom: "Inconnu Essai", uid: "CHE100000009" }), [f({})]), null);
@@ -130,7 +133,7 @@ test("rapprochement : même numéro IDE ; même nom et même canton (ou canton v
 
 test("ajout depuis le registre : fiche « annuaire » créée avec sa source, son adresse et son canton", async () => {
   const base = fausseBase([]);
-  const r = await ajouterDepuisLeRegistre(base.client, entreprise(), "2026-12-04T10:00:00.000Z");
+  const r = await ajouterDepuisLeRegistre(base.client, entreprise(), { maintenant: "2026-12-04T10:00:00.000Z" });
   assert.deepEqual(r, { etat: "cree", id: "n1", nature: "bureau" });
   assert.deepEqual(base.ecritures[0].valeurs, {
     name: "Atelier Essai Zorglub Sàrl",
@@ -148,9 +151,12 @@ test("ajout depuis le registre : fiche « annuaire » créée avec sa source, so
   assert.ok(!("nature" in base.ecritures[0].valeurs));
 });
 
-test("déjà dans le carnet (fiche des avis, même nom) : aucune seconde fiche ; adresse, canton et source complétés seulement s'ils manquent", async () => {
+test("déjà dans le carnet (fiche des avis sans canton, même nom) : incertain ; sur confirmation, adresse, canton et source complétés seulement s'ils manquent", async () => {
   const base = fausseBase([{ id: "a1", name_key: "atelier essai zorglub", origine: "avis", nature: "bureau", address: null, canton: null, source_nom: null, source_id: null }]);
-  const r = await ajouterDepuisLeRegistre(base.client, entreprise(), "2026-12-04T10:00:00.000Z");
+  // Fiche sans canton : incertain ; rien n'est écrit sans « C'est la même entreprise ».
+  assert.deepEqual(await ajouterDepuisLeRegistre(base.client, entreprise(), { maintenant: "2026-12-04T10:00:00.000Z" }), { etat: "incertain", id: "a1", message: INCERTAIN });
+  assert.equal(base.ecritures.length, 0);
+  const r = await ajouterDepuisLeRegistre(base.client, entreprise(), { maintenant: "2026-12-04T10:00:00.000Z", confirme: true });
   assert.deepEqual(r, { etat: "existe", id: "a1", complete: true, pasComplete: null });
   assert.equal(base.ecritures.filter((e) => e.op === "insert").length, 0);
   const maj = base.ecritures.find((e) => e.op === "update")!;
@@ -169,7 +175,7 @@ test("déjà dans le carnet (fiche des avis, même nom) : aucune seconde fiche ;
 
 test("déjà dans le carnet, adresse saisie à la main : rien n'est écrasé", async () => {
   const base = fausseBase([{ id: "m1", name_key: "atelier essai zorglub", origine: "main", nature: "bureau", address: "Adresse saisie à la main", canton: "FR", source_nom: null, source_id: null }]);
-  const r = await ajouterDepuisLeRegistre(base.client, entreprise(), "2026-12-04T10:00:00.000Z");
+  const r = await ajouterDepuisLeRegistre(base.client, entreprise(), { maintenant: "2026-12-04T10:00:00.000Z", compterHomonymes: async () => 1 });
   assert.equal(r.etat, "existe");
   const maj = base.ecritures.find((e) => e.op === "update")!;
   assert.ok(!("address" in maj.valeurs) && !("canton" in maj.valeurs));
@@ -218,7 +224,7 @@ test("raisonSurLaFiche : « ne plus contacter », collectivité, déjà connues,
   // Choix du 4.12.2026 : seulement un bureau, jamais une entreprise en liquidation.
   assert.equal(raisonSurLaFiche({ ...f, nature: "personne" }, true), "pas-un-bureau");
   assert.equal(raisonSurLaFiche({ ...f, nature: null }, true), "pas-un-bureau");
-  assert.equal(raisonSurLaFiche(f, true, { enLiquidation: true }), "liquidation");
+  assert.equal(raisonSurLaFiche(f, true, { raisonAvant: "liquidation" }), "liquidation");
 });
 
 test("lancerApresAjout : plafond à 0 → la fiche reste créée, aucune tâche, la raison va dans l'adresse", async () => {
@@ -304,7 +310,7 @@ test("complément refusé par la base (numéro déjà sur une autre fiche) : la 
     const q = from(t) as { update: (v: unknown) => unknown };
     return { ...q, update: () => ({ eq: function () { return this; }, is: function () { return this; }, select: async () => ({ data: null, error: { code: "23505", message: "doublon" } }) }) };
   };
-  const r = await ajouterDepuisLeRegistre(base.client, entreprise());
+  const r = await ajouterDepuisLeRegistre(base.client, entreprise(), { compterHomonymes: async () => 1 });
   assert.deepEqual(r, { etat: "existe", id: "a1", complete: false, pasComplete: "Sa fiche n'a pas été complétée : ce numéro IDE est déjà sur une autre fiche du carnet." });
 });
 
@@ -346,7 +352,7 @@ test("lancerApresAjout : une personne ou une fiche à classer → la recherche n
 
 test("lancerApresAjout : une entreprise en liquidation → la recherche ne part pas toute seule", async () => {
   const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub SA en liquidation", email: null, phone: null, ne_plus_contacter: false, nature: "bureau" }]);
-  const l = await lancerApresAjout(base.client, "n1", { iaBranchee: true, enLiquidation: true, lireLeBudget: async () => budget({}), lancer: async () => ({ jobId: "x" }) });
+  const l = await lancerApresAjout(base.client, "n1", { iaBranchee: true, raisonAvant: "liquidation", lireLeBudget: async () => budget({}), lancer: async () => ({ jobId: "x" }) });
   assert.deepEqual(l, { lancee: false, raison: "liquidation" });
 });
 
@@ -357,4 +363,70 @@ test("jourAZurich : un délai entre minuit et 2 h à Zurich compte pour le bon j
   // Délai le 5.12 à 1 h 30 (heure de Zurich), lu le 5.12 : encore en cours ; le 6.12 : passé.
   assert.equal(enqueteEnCours({ inquiry_end: null, offer_deadline: "2026-12-05T00:30:00Z" }, "2026-12-05"), true);
   assert.equal(enqueteEnCours({ inquiry_end: null, offer_deadline: "2026-12-05T00:30:00Z" }, "2026-12-06"), false);
+});
+
+test("rapprochement : une fiche SANS canton au même nom est incertaine (rien n'est écrit sans confirmation)", () => {
+  const f = { id: "s1", name_key: "atelier essai zorglub", source_nom: null, source_id: null, canton: null };
+  assert.equal(rapprochement(entreprise(), [f])?.sorte, "incertain");
+});
+
+test("rapprocherTout : deux entreprises du même canton au même nom mènent à la même fiche → toutes deux incertaines", () => {
+  const fiche = { id: "c1", name_key: "atelier essai zorglub", source_nom: null, source_id: null, canton: "FR" };
+  const liens = rapprocherTout([entreprise({ uid: "CHE100000001" }), entreprise({ nom: "Atelier Essai Zorglub SA", uid: "CHE100000002" })], [fiche]);
+  assert.deepEqual([...liens.values()].map((l) => l?.sorte), ["incertain", "incertain"]);
+  // Une seule entreprise à ce nom : sûre.
+  assert.equal(rapprocherTout([entreprise()], [fiche]).get("CHE100000001")?.sorte, "meme");
+});
+
+test("rapprocherTout : fiche sans canton face à deux homonymes → toutes deux incertaines", () => {
+  const fiche = { id: "c1", name_key: "atelier essai zorglub", source_nom: null, source_id: null, canton: null };
+  const liens = rapprocherTout([entreprise({ uid: "CHE100000001", canton: "FR" }), entreprise({ nom: "Atelier Essai Zorglub SA", uid: "CHE100000002", canton: "VD" })], [fiche]);
+  assert.deepEqual([...liens.values()].map((l) => l?.sorte), ["incertain", "incertain"]);
+});
+
+test("serveur : même nom, même canton, mais plusieurs entreprises du registre à ce nom (ou registre muet) → rien d'écrit sans confirmation", async () => {
+  const fiche = () => [{ id: "c1", name_key: "atelier essai zorglub", origine: "avis", nature: "bureau", address: null, canton: "FR", source_nom: null, source_id: null }];
+  const deux = fausseBase(fiche());
+  assert.equal((await ajouterDepuisLeRegistre(deux.client, entreprise(), { compterHomonymes: async () => 2 })).etat, "incertain");
+  const muet = fausseBase(fiche());
+  assert.equal((await ajouterDepuisLeRegistre(muet.client, entreprise(), { compterHomonymes: async () => null })).etat, "incertain");
+  assert.equal(deux.ecritures.length + muet.ecritures.length, 0);
+  const confirme = fausseBase(fiche());
+  const r = await ajouterDepuisLeRegistre(confirme.client, entreprise(), { compterHomonymes: async () => 2, confirme: true });
+  assert.deepEqual(r, { etat: "existe", id: "c1", complete: true, pasComplete: null });
+  // Même numéro IDE : sûr, sans rien demander au registre.
+  let demande = 0;
+  const parUid = fausseBase([{ ...fiche()[0], source_nom: "zefix", source_id: "CHE100000001", address: null }]);
+  assert.equal((await ajouterDepuisLeRegistre(parUid.client, entreprise(), { compterHomonymes: async () => (demande++, 2) })).etat, "existe");
+  assert.equal(demande, 0);
+});
+
+test("LA règle : le libellé du bouton (raisonDuRegistre) et le départ réel de la recherche disent toujours la même chose", async () => {
+  const cas: { titre: string; e: EntrepriseRegistre }[] = [
+    { titre: "bureau d'architecture", e: entreprise() },
+    { titre: "raison individuelle avec « atelier »", e: entreprise({ nom: "Atelier Zorglub Essai", forme: "Entreprise individuelle", uid: "CHE100000011" }) },
+    { titre: "raison individuelle avec « architecture »", e: entreprise({ nom: "Zorglub Essai Architecture", forme: "Entreprise individuelle", uid: "CHE100000012" }) },
+    { titre: "succursale dont seule la mention dit SA", e: entreprise({ nom: "Zorglub Essai, succursale de Zorglub Holding SA", forme: "Succursale", uid: "CHE100000013" }) },
+    { titre: "en liquidation", e: entreprise({ nom: "Atelier Essai Zorglub SA en liquidation", enLiquidation: true, uid: "CHE100000014" }) },
+    { titre: "autre activité", e: entreprise({ nom: "Garage Zorglub Essai SA", architecture: false, uid: "CHE100000015" }) },
+    { titre: "nom sans forme ni mot de bureau", e: entreprise({ nom: "Zorglub Essai", forme: "Société anonyme", uid: "CHE100000016" }) },
+  ];
+  for (const { titre, e } of cas) {
+    const base = fausseBase([]);
+    const cree = await ajouterDepuisLeRegistre(base.client, e);
+    assert.equal(cree.etat, "cree", titre);
+    const id = (cree as { id: string }).id;
+    // La fiche telle que la base l'a écrite (nature par nature_de_nom).
+    const ligne = base.lignes.find((l) => l.id === id)!;
+    const lecture = fausseBase([{ id, name: ligne.name, email: null, phone: null, ne_plus_contacter: false, nature: ligne.nature }]);
+    let parti = false;
+    await lancerApresAjout(lecture.client, id, { iaBranchee: true, raisonAvant: raisonDuRegistre(e), lireLeBudget: async () => budget({}), lancer: async () => ((parti = true), { jobId: "j" }) });
+    const libelleChercher = raisonDuRegistre(e) === null;
+    assert.equal(parti, libelleChercher, `${titre} : bouton « ${libelleChercher ? "Ajouter et chercher" : "Ajouter au carnet"} », départ ${parti}`);
+  }
+});
+
+test("jourAZurich en heure d'été : 23 h 30 à Greenwich le 14.7 = 1 h 30 le 15.7 à Zurich", () => {
+  assert.equal(jourAZurich("2026-07-14T23:30:00Z"), "2026-07-15");
+  assert.equal(jourAZurich("2026-07-14T21:30:00Z"), "2026-07-14");
 });

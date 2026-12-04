@@ -23,13 +23,58 @@ export function delaiDuSuivi(n: number): number {
 }
 
 /** Après une réponse : continuer, ou s'arrêter (et pourquoi). */
-export function suiteDuSuivi(
-  { depuisMs, ratesDeSuite }: { depuisMs: number; ratesDeSuite: number },
-): "continuer" | "ne-repond-pas" {
+export function suiteDuSuivi({
+  depuisMs,
+  ratesDeSuite,
+  enFile = false,
+}: {
+  /** Depuis la création de la tâche (pas depuis le chargement de la page). */
+  depuisMs: number;
+  ratesDeSuite: number;
+  /** La tâche est encore « en file » (pas commencée). */
+  enFile?: boolean;
+}): "continuer" | "ne-repond-pas" {
   if (depuisMs >= SUIVI_MAX_MS) return "ne-repond-pas";
   if (ratesDeSuite >= SUIVI_RATES_MAX) return "ne-repond-pas";
+  // Encore en file après deux minutes : son déclenchement a échoué, elle ne partira pas.
+  if (enFile && depuisMs >= EN_FILE_RECENTE_MS) return "ne-repond-pas";
   return "continuer";
 }
 
 export const PHRASE_EN_COURS = "Recherche de son e-mail et de son téléphone en cours (quelques minutes au plus). La fiche se met à jour toute seule.";
 export const PHRASE_NE_REPOND_PAS = "La recherche ne répond pas : réessayez.";
+
+export type EtatDeTache = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string } | null;
+export type FinDuSuivi = { fin: "fini"; message?: string } | { fin: "erreur"; erreur: string } | { fin: "ne-repond-pas" } | { fin: "arrete" };
+
+/**
+ * La boucle du suivi (la fiche, recherche-en-cours.tsx) : interroge la tâche de plus en plus espacé et s'arrête toujours.
+ * `debut` : la création de la tâche (ms). `lire` rend null quand la réponse manque (réseau, session) ; « Tâche introuvable »
+ * compte aussi comme une réponse ratée. `arrete` : la page a été quittée.
+ */
+export async function suivreLaTache({
+  lire,
+  attendre,
+  maintenant = Date.now,
+  debut,
+  arrete = () => false,
+}: {
+  lire: () => Promise<EtatDeTache>;
+  attendre: (ms: number) => Promise<void>;
+  maintenant?: () => number;
+  debut: number;
+  arrete?: () => boolean;
+}): Promise<FinDuSuivi> {
+  let rates = 0;
+  for (let n = 0; ; n++) {
+    await attendre(delaiDuSuivi(n));
+    if (arrete()) return { fin: "arrete" };
+    const s = await lire().catch(() => null);
+    if (arrete()) return { fin: "arrete" };
+    if (s?.status === "done") return { fin: "fini", message: s.message };
+    const introuvable = s?.status === "error" && s.error === "Tâche introuvable.";
+    if (s?.status === "error" && !introuvable) return { fin: "erreur", erreur: s.error ?? "La recherche a échoué." };
+    rates = !s || introuvable ? rates + 1 : 0;
+    if (suiteDuSuivi({ depuisMs: maintenant() - debut, ratesDeSuite: rates, enFile: s?.status === "queued" }) === "ne-repond-pas") return { fin: "ne-repond-pas" };
+  }
+}

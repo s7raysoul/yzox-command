@@ -3,7 +3,7 @@
 import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { PHRASE_EN_COURS, PHRASE_NE_REPOND_PAS, delaiDuSuivi, suiteDuSuivi } from "@/architects/suivi";
+import { PHRASE_EN_COURS, PHRASE_NE_REPOND_PAS, suivreLaTache } from "@/architects/suivi";
 import { useMessage } from "@/kit/message";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { getJobStatus } from "@/app/(app)/(coque)/jobs-actions";
@@ -16,7 +16,7 @@ import { FindButton } from "./find-button";
  * ou après quelques réponses vides ou en erreur (session expirée comprise) ; la fiche dit alors « La recherche ne répond pas :
  * réessayez » et le bouton revient.
  */
-export function RechercheEnCours({ jobId, architectId, hasEmail }: { jobId: string; architectId: string; hasEmail: boolean }) {
+export function RechercheEnCours({ jobId, creeeLe, architectId, hasEmail }: { jobId: string; creeeLe: string; architectId: string; hasEmail: boolean }) {
   const router = useRouter();
   const montrer = useMessage();
   const [etat, setEtat] = useState<"tourne" | "erreur" | "ne-repond-pas">("tourne");
@@ -24,48 +24,38 @@ export function RechercheEnCours({ jobId, architectId, hasEmail }: { jobId: stri
 
   useEffect(() => {
     let fini = false;
-    const debut = Date.now();
-    const suivre = async () => {
-      let rates = 0;
-      for (let n = 0; !fini; n++) {
-        await new Promise((r) => setTimeout(r, delaiDuSuivi(n)));
-        if (fini) return;
-        const s = await getJobStatus(jobId).catch(() => null);
-        if (fini) return;
-        if (s?.status === "done") {
-          if (s.message) montrer(s.message);
-          router.refresh();
-          return;
-        }
-        // « Tâche introuvable » (ou session expirée) : une réponse ratée, comme une absence de réponse.
-        const introuvable = s?.status === "error" && s.error === "Tâche introuvable.";
-        if (s?.status === "error" && !introuvable) {
-          // Dit deux fois : ici tant que la fiche n'est pas relue, puis par le message (la relecture retire ce bloc).
-          setErreur(s.error ?? "La recherche a échoué.");
-          setEtat("erreur");
-          montrer(s.error ?? "La recherche a échoué.");
-          router.refresh();
-          return;
-        }
-        rates = !s || introuvable ? rates + 1 : 0;
-        if (suiteDuSuivi({ depuisMs: Date.now() - debut, ratesDeSuite: rates }) === "ne-repond-pas") {
-          setEtat("ne-repond-pas");
-          return;
-        }
+    // Le temps se compte depuis la création de la tâche, pas depuis l'ouverture de la page.
+    const debut = new Date(creeeLe).getTime() || Date.now();
+    void suivreLaTache({
+      lire: () => getJobStatus(jobId),
+      attendre: (ms) => new Promise((r) => setTimeout(r, ms)),
+      debut,
+      arrete: () => fini,
+    }).then((f) => {
+      if (f.fin === "fini") {
+        if (f.message) montrer(f.message);
+        router.refresh();
+      } else if (f.fin === "erreur") {
+        // Dit deux fois : ici tant que la fiche n'est pas relue, puis par le message (la relecture retire ce bloc).
+        setErreur(f.erreur);
+        setEtat("erreur");
+        montrer(f.erreur);
+        router.refresh();
+      } else if (f.fin === "ne-repond-pas") {
+        setEtat("ne-repond-pas");
       }
-    };
-    void suivre();
+    });
     return () => {
       fini = true;
     };
-  }, [jobId, montrer, router]);
+  }, [jobId, creeeLe, montrer, router]);
 
   if (etat === "erreur") return <Avis ton="erreur">{erreur}</Avis>;
   if (etat === "ne-repond-pas") {
     return (
       <div className="flex flex-col gap-2.5">
         <Avis ton="attention">{PHRASE_NE_REPOND_PAS}</Avis>
-        <FindButton architectId={architectId} hasEmail={hasEmail} />
+        <FindButton architectId={architectId} hasEmail={hasEmail} borne />
       </div>
     );
   }

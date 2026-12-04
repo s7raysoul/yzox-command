@@ -19,7 +19,7 @@ test("fiche : les phrases suivent la nature (bureau, personne, pas classée)", (
 
 test("fiche : la source du canton, « annuaire » comprise, jamais « Déduit de l'adresse » pour elle", () => {
   assert.match(phraseDuCanton("FR", "adresse", "bureau"), /^Déduit de l'adresse \(répertoire officiel des localités, swisstopo\)\.$/);
-  assert.equal(phraseDuCanton("FR", "annuaire", "bureau"), "D'après l'annuaire.");
+  assert.equal(phraseDuCanton("FR", "annuaire", "bureau"), "D'après le registre du commerce.");
   assert.equal(phraseDuCanton("FR", "main", "personne"), "Choisi à la main : il ne change plus avec l'adresse.");
 });
 
@@ -48,4 +48,11 @@ test("fiche : l'historique de « ne plus contacter », du plus ancien au plus r�
     ),
     "Marquée le 1er décembre 2026 par Fabrice, retirée le 3 décembre 2026 par Marc, marquée le 4 décembre 2026.",
   );
+});
+
+test("phraseSansChantier : pour Vaud et Genève, la vraie raison ; sinon ce qui arrivera", async () => {
+  const { phraseSansChantier } = await import("./fiche");
+  assert.match(phraseSansChantier("VD", "ce bureau"), /^Pour un bureau de Vaud ou de Genève, l'application ne peut pas encore montrer ses mises à l'enquête/);
+  assert.match(phraseSansChantier("GE", "ce bureau"), /ne donnent pas le nom de l'architecte\.$/);
+  assert.match(phraseSansChantier("FR", "ce bureau"), /^Pas encore de chantier relié\. Les avis de Fribourg et de Neuchâtel qui citent ce bureau/);
 });

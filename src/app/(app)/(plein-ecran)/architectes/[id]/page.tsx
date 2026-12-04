@@ -1,11 +1,13 @@
 import { FileText, Globe, Landmark, Mail, MapPin, Phone, Send, UserPlus, UserRound } from "lucide-react";
-import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { lieuDeLaFiche, natureLue } from "@/architects/carnet";
+import { lieuDeLaFiche, natureLue, retourVersLaListe } from "@/architects/carnet";
+import { phrasePlafondAZero, plafondDuMois } from "@/architects/plafond";
+import { isAdmin } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { lireRaison, PHRASES_PAS_DE_RECHERCHE } from "@/architects/annuaire";
-import { enqueteEnCours, mailtoSur, phraseDuJournal, phraseSansEnqueteEnCours, provenance as provenanceDe, telSur } from "@/architects/fiche";
+import { enqueteEnCours, mailtoSur, phraseDuJournal, phraseSansChantier, phraseSansEnqueteEnCours, provenance as provenanceDe, telSur } from "@/architects/fiche";
 import { REGISTRE_LIEN, REGISTRE_MENTION, REGISTRE_SOURCE_NOM, uidLisible } from "@/architects/registre";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { getCompanyMarks } from "@/brand/company-marks";
@@ -82,7 +84,7 @@ async function rechercheQuiTourne(id: string) {
   const enFile = new Date(maintenant - EN_FILE_RECENTE_MS).toISOString();
   return supabase
     .from("jobs")
-    .select("id")
+    .select("id, created_at")
     .eq("type", "architects")
     .eq("payload->>architectId", id)
     .gte("created_at", new Date(maintenant - SUIVI_MAX_MS).toISOString())
@@ -107,7 +109,7 @@ export default async function ArchitectPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ depuis?: string | string[]; recherche?: string | string[] }>;
+  searchParams: Promise<{ depuis?: string | string[]; recherche?: string | string[]; liste?: string | string[] }>;
 }) {
   const { id } = await params;
   const parametres = await searchParams;
@@ -116,7 +118,14 @@ export default async function ArchitectPage({
   // Juste après un ajout : pourquoi la recherche des coordonnées n'est pas partie (une phrase fixe par code).
   const pasDeRecherche = lireRaison(Array.isArray(parametres.recherche) ? parametres.recherche[0] : parametres.recherche);
   const origine = originHref(typeof depuis === "string" ? depuis : null);
-  const retour = origine?.origin === "architecte" && origine.href !== "/architectes" ? { href: origine.href, label: "la fiche précédente" } : { href: "/architectes", label: "Architectes" };
+  // Venu d'une recherche du carnet (`?liste=q=…`) : le rond retour ramène à cette recherche, relue comme une adresse du carnet.
+  const versLaListe = retourVersLaListe(Array.isArray(parametres.liste) ? parametres.liste[0] : parametres.liste);
+  const retour =
+    origine?.origin === "architecte" && origine.href !== "/architectes"
+      ? { href: origine.href, label: "la fiche précédente" }
+      : versLaListe
+        ? { href: versLaListe, label: "la recherche" }
+        : { href: "/architectes", label: "Architectes" };
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
@@ -181,7 +190,18 @@ export default async function ArchitectPage({
   const enCours = projets.filter((p) => enqueteEnCours(p, aujourdhui));
   const autres = projets.filter((p) => !enqueteEnCours(p, aujourdhui));
   // L'adresse dit « echec » (la tâche n'a pas pu partir) : la phrase d'échec et le bouton se montrent toujours.
-  const rechercheEnCours = pasDeRecherche === "echec" ? null : (taches?.[0]?.id ?? null);
+  const tache = pasDeRecherche === "echec" ? null : (taches?.[0] ?? null);
+  const rechercheEnCours = tache?.id ?? null;
+  // Le plafond réel, lu au chargement (pas dans l'adresse), seulement si la fiche a encore quelque chose à chercher : une
+  // lecture légère de app_settings par la clé de service (fermée à l'équipe ; coordonnees_budget, elle, est une lecture
+  // lourde). Il ne dit que « à 0 » ; un plafond épuisé se dit au moment de chercher (la base refuse, le bouton le dit).
+  const aChercher = !lieu?.ne_plus_contacter && !(architect.email && architect.phone);
+  const plafond = aChercher && !rechercheEnCours ? await plafondDuMois(createAdminClient()) : null;
+  const plafondAZero = plafond !== null && plafond <= 0;
+  const admin = plafondAZero ? await isAdmin(supabase, (await requireUser()).user.id) : false;
+  const reglerLePlafond = `/parametres?retour=${encodeURIComponent(`/architectes/${id}`)}#coordonnees`;
+  // Les codes du plafond dans l'adresse ne servent plus : c'est le plafond réel qui parle.
+  const raisonAffichee = pasDeRecherche && !PHRASES_PAS_DE_RECHERCHE[pasDeRecherche].reglages ? pasDeRecherche : null;
   const duRegistre = lieu?.source_nom === REGISTRE_SOURCE_NOM;
   const envois = sent ?? [];
   // Les chantiers se comptent sous « Ses chantiers » (la liste, et ceux pour vos métiers, nommés) ; ici, ce qu'ont donné les envois.
@@ -226,19 +246,22 @@ export default async function ArchitectPage({
 
       <div className="flex flex-col gap-3 px-3 pt-4">
         {/* Juste après un ajout : la recherche des coordonnées tourne, ou la fiche dit pourquoi elle n'est pas partie. */}
-        {!marque && rechercheEnCours && <RechercheEnCours key={rechercheEnCours} jobId={rechercheEnCours} architectId={architect.id} hasEmail={Boolean(architect.email)} />}
-        {!rechercheEnCours && pasDeRecherche && pasDeRecherche !== "deja-connues" && (pasDeRecherche === "echec" || !architect.email_checked_at) && (
+        {!marque && tache && <RechercheEnCours key={tache.id} jobId={tache.id} creeeLe={tache.created_at} architectId={architect.id} hasEmail={Boolean(architect.email)} />}
+        {!rechercheEnCours && raisonAffichee && raisonAffichee !== "deja-connues" && (raisonAffichee === "echec" || !architect.email_checked_at) && (
           <Avis ton="attention" annonce={false}>
-            {PHRASES_PAS_DE_RECHERCHE[pasDeRecherche].phrase}
-            {PHRASES_PAS_DE_RECHERCHE[pasDeRecherche].reglages && (
-              <>
-                {" "}
-                <Link href="/parametres#coordonnees" className="underline">
-                  Régler le plafond
-                </Link>
-              </>
-            )}
+            {PHRASES_PAS_DE_RECHERCHE[raisonAffichee].phrase}
           </Avis>
+        )}
+        {/* Le plafond est à 0 $ (lu au chargement) : le geste principal est de le régler ; la recherche passe au second plan. */}
+        {!marque && !rechercheEnCours && plafondAZero && (
+          <div className="flex flex-col gap-2.5">
+            <Avis ton="attention" annonce={false}>
+              {phrasePlafondAZero(admin)}
+            </Avis>
+            <BoutonLien href={reglerLePlafond} large className="sm:w-auto sm:self-start">
+              Régler le plafond
+            </BoutonLien>
+          </div>
         )}
         <Carte titre="Pour le joindre">
           {architect.email ? (
@@ -280,7 +303,7 @@ export default async function ArchitectPage({
           )}
           <div className="flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start">
             {/* Marquée : ses coordonnées ne se cherchent plus. */}
-            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} />}
+            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} />}
             <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
           </div>
           {architect.email && architect.email_checked_at && (
@@ -322,31 +345,34 @@ export default async function ArchitectPage({
           </dl>
         </Carte>
 
-        <Carte titre="Mises à l'enquête en cours" compteur={enCours.length || undefined}>
-          {enCours.length === 0 ? (
-            <p className="px-[18px] pb-3 text-second text-encre-2">{phraseSansEnqueteEnCours(projets.length > 0)}</p>
-          ) : (
-            enCours.map((p) => <LigneChantier key={p.id} p={p} depuis={id} enCours />)
-          )}
-        </Carte>
-
-        <Carte titre={enCours.length > 0 ? "Ses autres chantiers" : "Ses chantiers"} compteur={autres.length || undefined}>
-          {phraseChantiersArchitecte(nbProjets ?? projets.length, architect.relevant_90d ?? 0) && (
-            <p className="px-[18px] pb-1 text-second text-encre-2">{phraseChantiersArchitecte(nbProjets ?? projets.length, architect.relevant_90d ?? 0)}</p>
-          )}
-          {autres.length === 0 ? (
-            <EtatVide icone={FileText} titre={projets.length === 0 ? "Pas encore de chantier relié" : "Pas d'autre chantier"}>
-              Les avis qui citent {ceci} s&apos;ajoutent ici à chaque collecte.
-            </EtatVide>
-          ) : (
-            <>
-              {autres.map((p) => (
-                <LigneChantier key={p.id} p={p} depuis={id} />
-              ))}
-              {(nbProjets ?? 0) > projets.length && <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">Les {PROJECT_LIMIT} plus récents.</p>}
-            </>
-          )}
-        </Carte>
+        {projets.length === 0 ? (
+          // Aucun chantier relié : une seule carte, qui dit pourquoi (pour Vaud et Genève, les avis ne nomment pas l'architecte).
+          <Carte titre="Mises à l'enquête">
+            <p className="px-[18px] pb-3 text-second text-encre-2">{phraseSansChantier(lieu?.canton ?? null, ceci)}</p>
+          </Carte>
+        ) : (
+          <>
+            {/* Le total se dit à part : chaque carte a son propre compteur, qui dit le même nombre que sa liste. */}
+            {phraseChantiersArchitecte(nbProjets ?? projets.length, architect.relevant_90d ?? 0) && (
+              <p className="px-2 text-second text-encre-2">{phraseChantiersArchitecte(nbProjets ?? projets.length, architect.relevant_90d ?? 0)}</p>
+            )}
+            <Carte titre="Mises à l'enquête en cours" compteur={enCours.length || undefined}>
+              {enCours.length === 0 ? (
+                <p className="px-[18px] pb-3 text-second text-encre-2">{phraseSansEnqueteEnCours(true)}</p>
+              ) : (
+                enCours.map((p) => <LigneChantier key={p.id} p={p} depuis={id} enCours />)
+              )}
+            </Carte>
+            {autres.length > 0 && (
+              <Carte titre={enCours.length > 0 ? "Ses autres chantiers" : "Ses chantiers"} compteur={Math.max(autres.length, (nbProjets ?? projets.length) - enCours.length)}>
+                {autres.map((p) => (
+                  <LigneChantier key={p.id} p={p} depuis={id} />
+                ))}
+                {(nbProjets ?? 0) > projets.length && <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">Les {PROJECT_LIMIT} plus récents.</p>}
+              </Carte>
+            )}
+          </>
+        )}
 
         <Carte titre="Lettres et offres envoyées" compteur={nbEnvois || undefined}>
           {envois.length === 0 ? (

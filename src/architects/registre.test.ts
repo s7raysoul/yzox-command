@@ -13,6 +13,8 @@ import {
   motifDuMot,
   motsEnDebut,
   nomSansMention,
+  mentionsDuNom,
+  chercherAvecRepli,
   motsDuNom,
   oublierLeRegistre,
   requeteParUid,
@@ -244,4 +246,55 @@ test("classerEntreprises : architectes d'abord, puis le mot tapé en début de m
   assert.deepEqual(ordre, ["Atelier Itten Essai Architecture", "Bureau Schmitten Essai Architektur", "Itten Essai Boulangerie", "Schmitten Essai Garage AG"]);
   assert.equal(motsEnDebut("Schmitten", ["itten"]), 0);
   assert.equal(motsEnDebut("L'Itten", ["itten"]), 1);
+});
+
+test("mentionsDuNom : liquidation et succursale reconnues seulement en fin de nom, après une virgule, un tiret ou entre parenthèses", () => {
+  const cas: [string, string, boolean, boolean][] = [
+    ["Atelier Essai SA en liquidation", "Atelier Essai SA", true, false],
+    ["Atelier Essai SA, en liquidation", "Atelier Essai SA", true, false],
+    ["Atelier Essai SA (en liquidation)", "Atelier Essai SA", true, false],
+    ["Zorglub Essai Sàrl en liq.", "Zorglub Essai Sàrl", true, false],
+    ["Zorglub Essai AG in Liquidation", "Zorglub Essai AG", true, false],
+    ["Zorglub Essai SA in liquidazione", "Zorglub Essai SA", true, false],
+    ["Experts en liquidation Essai SA", "Experts en liquidation Essai SA", false, false],
+    ["Zorglub Essai SA, succursale de Bulle", "Zorglub Essai SA", false, true],
+    ["Zorglub Essai AG, Zweigniederlassung Bern", "Zorglub Essai AG", false, true],
+    ["Zorglub Essai AG - Niederlassung Basel", "Zorglub Essai AG", false, true],
+    ["Zorglub Essai AG (Filiale Zürich)", "Zorglub Essai AG", false, true],
+    ["Zorglub Essai AG Filiale", "Zorglub Essai AG", false, true],
+    ["La Succursale Essai Sàrl", "La Succursale Essai Sàrl", false, false],
+    ["Zorglub-Filiale Essai AG", "Zorglub-Filiale Essai AG", false, false],
+    ["Zorglub Essai SA en liquidation, succursale de Bulle", "Zorglub Essai SA", true, true],
+  ];
+  for (const [nom, net, liquidation, succursale] of cas) assert.deepEqual(mentionsDuNom(nom), { net, liquidation, succursale }, nom);
+  // Jamais un nom vidé.
+  assert.equal(mentionsDuNom("Succursale").net, "Succursale");
+  assert.equal(mentionsDuNom("en liquidation").net, "en liquidation");
+});
+
+test("chercherAvecRepli : « prénom nom » sans rien → relancé UNE fois avec le dernier mot seul, et c'est dit", async () => {
+  oublierLeRegistre();
+  const corps: string[] = [];
+  const { f, appels } = doublure(({ init }) => {
+    const q = new URLSearchParams(String(init.body)).get("query") ?? "";
+    corps.push(q);
+    // Le premier essai (deux mots) ne rend rien ; le second (un mot) rend une entreprise.
+    const lignes = q.includes("REGEX(?nom, \"z[oôöóòõø]rgl[uùûüú]b\"") && !q.includes("&&") ? [{ e: IRI(1), nom: "Atelier Zorglub Essai", uid: "CHE100000001", canton: "FR", archit: "true" }] : [];
+    return new Response(JSON.stringify(reponse(lignes)), { status: 200 });
+  });
+  const r = await chercherAvecRepli("Prénom Zorglub", { romandie: true }, { fetch: f });
+  assert.equal(appels.length, 2);
+  assert.deepEqual(r.repli, { mot: "Zorglub" });
+  assert.equal(r.reponse.etat === "ok" && r.reponse.entreprises.length, 1);
+  // Un seul mot sans rien : aucune relance.
+  oublierLeRegistre();
+  const vide = doublure(() => new Response(JSON.stringify(reponse([])), { status: 200 }));
+  const seul = await chercherAvecRepli("Zorglubissime", { romandie: true }, { fetch: vide.f });
+  assert.equal(vide.appels.length, 1);
+  assert.equal(seul.repli, null);
+  // Dernier mot trop court : aucune relance.
+  oublierLeRegistre();
+  const court = doublure(() => new Response(JSON.stringify(reponse([])), { status: 200 }));
+  await chercherAvecRepli("Zorglubissime Li", { romandie: true }, { fetch: court.f });
+  assert.equal(court.appels.length, 1);
 });

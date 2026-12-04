@@ -26,6 +26,7 @@ import { retirerPlansRates } from "@/quotes/plans-rates";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { IA_PAS_BRANCHEE } from "@/lib/ia";
 import { phrasePassageArchitectes, phraseRechercheUneFiche } from "@/architects/phrases";
+import { fermerLesRecherchesEnFile } from "@/architects/relance";
 
 export type JobStart = { jobId?: string; error?: string };
 /**
@@ -83,6 +84,9 @@ export async function startArchitects() {
 
 export async function startArchitectSearch(architectId: string) {
   if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
+  // Une ancienne recherche de cette fiche restée en file ne partira plus après celle-ci (jamais payée deux fois : relance.ts).
+  const { supabase, user } = await requireUser();
+  if (!(await refusHorsEquipe(supabase, user.id))) await fermerLesRecherchesEnFile(createAdminClient(), architectId);
   return start("architects", { architectId });
 }
 

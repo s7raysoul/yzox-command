@@ -30,3 +30,18 @@ test("le coût moyen constaté : les recherches soldées seulement (le dépensé
   assert.deepEqual(coutMoyenConstate({ budget_usd: 4, depense_usd: 2.82, reste_usd: 1.18, recherches: 29, en_cours: 1, en_cours_usd: 0.75 }), { usd: (2.82 - 0.75) / 28, n: 28 });
   assert.equal(coutMoyenConstate({ budget_usd: 4, depense_usd: 0.75, reste_usd: 3.25, recherches: 1, en_cours: 1, en_cours_usd: 0.75 }), null);
 });
+
+test("retourVersUneFiche : seulement « /architectes/<uuid> », jamais une adresse libre", async () => {
+  const { retourVersUneFiche } = await import("./reglages");
+  assert.equal(retourVersUneFiche("/architectes/0b0e2a54-3d2f-4c1e-9a7b-1c2d3e4f5a6b"), "/architectes/0b0e2a54-3d2f-4c1e-9a7b-1c2d3e4f5a6b");
+  for (const v of ["https://exemple.invalid/x", "//exemple.invalid", "/architectes/0b0e2a54-3d2f-4c1e-9a7b-1c2d3e4f5a6b?x=1", "/architectes", "/parametres", "javascript:alert(1)", null, 3]) assert.equal(retourVersUneFiche(v), null, String(v));
+});
+
+test("phraseDesDollars : la raison des dollars et un repère vrai, sans promettre un nombre de recherches", async () => {
+  const { phraseDesDollars } = await import("./reglages");
+  const sans = phraseDesDollars(0.75, null);
+  assert.match(sans, /facturée en dollars/);
+  assert.match(sans, /0,75 \$/);
+  assert.match(sans, /0,07 \$ en moyenne \(28 fiches pour 2,08 \$\)/);
+  assert.match(phraseDesDollars(0.75, { usd: 0.0812, n: 5 }), /ce mois, une recherche a coûté 0,08 \$ en moyenne/);
+});
