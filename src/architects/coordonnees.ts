@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchCheckedPage, fetchCheckedText } from "@/collectors/http";
 import type { Database } from "@/lib/database.types";
-import { IA_PAS_BRANCHEE, RECHERCHE_WEB_PAS_ACTIVEE } from "@/lib/ia";
+import { IA_PAS_BRANCHEE, LECTURE_DE_PAGE_PAS_ACTIVEE, RECHERCHE_WEB_PAS_ACTIVEE } from "@/lib/ia";
 import { MODELE_LE_PLUS_CHER, RECHERCHE_WEB_USD, coutBorne, tarifDu } from "@/lib/tarifs-ia";
 import { isEmail } from "@/lib/validation";
 import { RECHERCHE_NE_PLUS_CONTACTER } from "./ne-plus-contacter";
@@ -388,7 +388,10 @@ export async function demanderAuService(consigne: string, systeme: string, signa
         { signal },
       );
     } catch (e) {
+      // Un outil serveur refusé par le compte (recherche web ou lecture de page) : toutes les fiches échoueraient de même ; le
+      // passage s'arrête (SearchUnavailableError), sans payer trente échecs.
       if (e instanceof Anthropic.APIError && e.status === 400 && /web.?search/i.test(e.message)) throw new SearchUnavailableError(RECHERCHE_WEB_PAS_ACTIVEE);
+      if (e instanceof Anthropic.APIError && e.status === 400 && /web.?fetch/i.test(e.message)) throw new SearchUnavailableError(LECTURE_DE_PAGE_PAS_ACTIVEE);
       // Parti sans réponse lisible : peut-être facturé, et le SDK a pu le reprendre une fois (REPRISES_SDK) : compté au pire.
       if (peutEtreFacture(e)) consomme.appelsSansUsage = (consomme.appelsSansUsage ?? 0) + 1 + REPRISES_SDK;
       const quoi =
@@ -450,7 +453,7 @@ export type Fiche = {
 export type ExtrasConsigne = {
   bureau?: string | null;
   cantonsDesChantiers?: string[];
-  sansIA?: Pick<ResultatSansIA, "site" | "pagesLues" | "essayes">;
+  sansIA?: Pick<ResultatSansIA, "site" | "pagesLues" | "essayes"> & { siteAVerifier?: string | null };
 };
 
 /** La consigne pour une fiche : ce qu'on sait d'elle et ce qu'il faut trouver (seulement ce qui manque). */
@@ -474,8 +477,9 @@ export function consignePour(
     // Ce que l'application a déjà fait sans IA (l'adresse évidente du site, ses pages) : le modèle ne le refait pas. Les
     // adresses écrites ici peuvent être ouvertes par web_fetch (elles sont dans la conversation).
     !f.website && extras.sansIA?.site ? `Site trouvé par l'application (page d'accueil vérifiée : nom et localité) : ${extras.sansIA.site}` : "",
-    extras.sansIA?.pagesLues.length ? `Pages déjà lues par l'application, sans ${quoi} vérifié : ${extras.sansIA.pagesLues.join(" ; ")}` : "",
-    extras.sansIA && !extras.sansIA.site && extras.sansIA.essayes.length ? `Adresses de site essayées sans succès : ${extras.sansIA.essayes.join(", ")}` : "",
+    // Les pages lues ne sont dites que sur un site retenu (un site deviné sans preuve forte : comme si rien n'avait été trouvé).
+    extras.sansIA?.site && extras.sansIA.pagesLues.length ? `Pages déjà lues par l'application, sans ${quoi} vérifié : ${extras.sansIA.pagesLues.join(" ; ")}` : "",
+    extras.sansIA && !extras.sansIA.site && !extras.sansIA.siteAVerifier && extras.sansIA.essayes.length ? `Adresses de site essayées sans succès : ${extras.sansIA.essayes.join(", ")}` : "",
     "Pays : Suisse",
     `Trouvez ${quoi}${f.website || extras.sansIA?.site ? "" : ", et le site web officiel"}${f.nature === "bureau" ? " de ce bureau" : " (coordonnées professionnelles seulement)"}.`,
   ]
@@ -526,6 +530,8 @@ export type ResultatRecherche = {
   essais?: Essais;
   /** Coordonnées trouvées mais pas vérifiées, gardées comme propositions de la fiche (« Trouvé, à vérifier »). */
   propositions?: number;
+  /** L'étape sans IA a été faite (et notée « sans_ia »), mais l'IA n'est pas partie : pourquoi. */
+  iaPasPartie?: string;
 };
 
 /** Ce qui a été essayé pour une fiche : les adresses de site, le site retenu, les pages lues, et l'IA. */
@@ -533,6 +539,10 @@ export type Essais = {
   sitesEssayes: string[];
   site: string | null;
   pagesLues: number;
+  /** Un site trouvé d'après le nom, sans la rue de la fiche : proposé seulement. */
+  siteAVerifier?: string | null;
+  /** Rien n'a été essayé : le nom ne donne aucune adresse, ou la fiche n'est pas un bureau. */
+  sansEssai?: "nom" | "personne";
   /** L'IA est partie : ses recherches web et les pages qu'elle a ouvertes. */
   ia?: { recherches: number; pages: number };
 };
@@ -754,10 +764,12 @@ export async function verifierLeRapport(
     }
   }
   /** Une coordonnée refusée pour un doute (motifs.ts, DOUTES) : proposée, avec sa page (publique, jamais interdite). */
-  const proposer = async (sorte: "email" | "telephone", valeur: string, url: string | null, motif: string) => {
+  const proposer = async (sorte: "email" | "telephone", valeur: string, url: string | null, motif: string, type: TypeDeSource | null) => {
     if (!estUnDoute(motif) || !isSafePublicUrl(url) || sourceInterdite(url) || domaineDUnAutreMetier(url, f.name)) return;
-    // Hors d'un bureau, jamais un mobile (il peut être privé).
-    if (sorte === "telephone" && pasUnBureau && estUnMobile(valeur)) return;
+    // Hors d'un bureau (personne, nature inconnue) : jamais un mobile (il peut être privé), et seulement une coordonnée vue sur
+    // le site d'un bureau ou dans un annuaire professionnel, jamais une page « autre » ni ce dont la recherche doutait.
+    if (pasUnBureau && sorte === "telephone" && estUnMobile(valeur)) return;
+    if (pasUnBureau && (motif === "type_autre" || motif === "confiance_faible" || (type !== "site_du_bureau" && type !== "annuaire_professionnel"))) return;
     // Refusée avant toute lecture (la recherche doutait, page « autre ») : la page est lue pour voir que la coordonnée y est
     // bien écrite ; sinon elle n'est pas proposée (« vue sur … » doit être vrai).
     if (motif === "confiance_faible" || motif === "type_autre") {
@@ -820,7 +832,7 @@ export async function verifierLeRapport(
       const v = await verifier("email", candidatEmail, rapport.email_source_url, rapport.email_source_type, rapport.email_confidence);
       if ("motif" in v) {
         motifs.push(code("email", v.motif));
-        await proposer("email", candidatEmail, rapport.email_source_url, v.motif);
+        await proposer("email", candidatEmail, rapport.email_source_url, v.motif, rapport.email_source_type);
       }
       else email = { valeur: candidatEmail, ...v };
     }
@@ -836,7 +848,7 @@ export async function verifierLeRapport(
       const v = await verifier("telephone", candidatTel, rapport.telephone_source_url, rapport.telephone_source_type, rapport.telephone_confidence);
       if ("motif" in v) {
         motifs.push(code("telephone", v.motif));
-        await proposer("telephone", candidatTel, rapport.telephone_source_url, v.motif);
+        await proposer("telephone", candidatTel, rapport.telephone_source_url, v.motif, rapport.telephone_source_type);
       }
       // Hors d'un bureau, un mobile n'est gardé que sur le site de son bureau (sinon il peut être privé).
       else if (pasUnBureau && estUnMobile(candidatTel) && v.type !== "site_du_bureau") motifs.push(code("telephone", "mobile_hors_site"));
@@ -857,10 +869,20 @@ export type Ecrit = { site: boolean; email: boolean; telephone: boolean };
  * ne la recherche pas avant RECHECK_DAYS), puis chaque coordonnée seulement si elle est toujours vraie (pas de coordonnée
  * saisie entre-temps, pas marquée). Ajoute « ecrite_entre_temps » aux motifs d'une coordonnée qui n'a pas pu l'être.
  */
-export async function ecrireSurLaFiche(admin: Admin, architectId: string, v: Verification, ecrit: Ecrit): Promise<void> {
-  const maintenant = new Date().toISOString();
-  const { error: e1 } = await admin.from("architects").update({ email_checked_at: maintenant, email_search_failed_at: null }).eq("id", architectId);
-  if (e1) throw new Error("Enregistrement de la recherche impossible.");
+export async function ecrireSurLaFiche(
+  admin: Admin,
+  architectId: string,
+  v: Verification,
+  ecrit: Ecrit,
+  { marquerCherchee = true }: { marquerCherchee?: boolean } = {},
+): Promise<void> {
+  // marquerCherchee : false quand l'étape sans IA n'a trouvé qu'une partie et que l'IA n'a pas pu partir (plafond) : la fiche
+  // reste à chercher par l'IA pour ce qui manque (email_checked_at n'est pas posé).
+  if (marquerCherchee) {
+    const maintenant = new Date().toISOString();
+    const { error: e1 } = await admin.from("architects").update({ email_checked_at: maintenant, email_search_failed_at: null }).eq("id", architectId);
+    if (e1) throw new Error("Enregistrement de la recherche impossible.");
+  }
   if (v.website) {
     const { data } = await admin.from("architects").update({ website: v.website, website_provenance: "verifie" }).eq("id", architectId).is("website", null).select("id");
     ecrit.site = (data ?? []).length > 0;
@@ -1005,6 +1027,7 @@ async function enregistrerSansIA(
   essais: Essais,
   deps: Dependances,
   extra: Partial<ResultatRecherche> = {},
+  { marquerCherchee = true }: { marquerCherchee?: boolean } = {},
 ): Promise<ResultatRecherche> {
   const architectId = p.f.id;
   const { data: reservee, error: erreurReserve } = await admin.rpc("coordonnees_reserver_sans_ia", { p_fiche: architectId, p_demande: p.demande });
@@ -1016,7 +1039,7 @@ async function enregistrerSansIA(
   const consomme = consommationVide(MODELE_SANS_IA);
   let solde: Solde | null = null;
   try {
-    await ecrireSurLaFiche(admin, architectId, v, ecrit);
+    await ecrireSurLaFiche(admin, architectId, v, ecrit, { marquerCherchee });
     const resultat = resultatDe(p.manque, ecrit.email, ecrit.telephone);
     solde = { resultat, sansCout: true, consomme, email: ecrit.email, telephone: ecrit.telephone, site: ecrit.site, motifs: v.motifs };
     const propositions = await enregistrerPropositions(admin, architectId, rechercheId, v.refusees);
@@ -1061,6 +1084,12 @@ async function enregistrerSansIA(
  * partie puis a échoué : son coût et sa cause).
  * Le chemin sans coût des rapports rendus par la session de travail est à part (src/architects/session.ts).
  */
+/** L'étape sans IA d'une fiche, gardée le temps d'un passage (un nouvel essai après un refus du plafond ne la refait pas). */
+export type MemoSansIA = Map<string, { r: ResultatSansIA; enregistre: boolean }>;
+
+/** Le résultat vide de l'étape sans IA (elle a échoué : la recherche continue comme si elle n'avait rien trouvé). */
+const SANS_IA_VIDE = (): ResultatSansIA => ({ essayes: [], site: null, siteDevine: false, pagesLues: [], email: null, phone: null, refusees: [], motifs: [], siteAVerifier: null });
+
 export async function chercherCoordonnees(
   admin: Admin,
   architectId: string,
@@ -1069,33 +1098,74 @@ export async function chercherCoordonnees(
     declencheePar,
     deps = {},
     surReservation,
+    iaPermise = true,
+    memo,
+    sansEtapeSansIA = false,
   }: {
+    /** Le site de la fiche a été lu sans IA il y a peu (le matin) : l'étape n'est pas refaite ; l'IA peut partir. */
+    sansEtapeSansIA?: boolean;
     force?: boolean;
     declencheePar: Declencheur;
     deps?: Dependances;
     /** Appelé dès que la base a accordé la réservation PAYANTE (la file du matin compte les recherches qui tiennent du plafond). */
     surReservation?: () => void;
+    /** false : l'étape sans IA seulement (le matin, après un refus du plafond : la suite de la file est lue sans IA). */
+    iaPermise?: boolean;
+    /** L'étape sans IA déjà faite pour cette fiche dans ce passage (voir MemoSansIA). */
+    memo?: MemoSansIA;
   },
 ): Promise<ResultatRecherche> {
   const p = await preparerLaFiche(admin, architectId, { force, deps });
   if ("skipped" in p) return { ...RIEN, skipped: p.skipped };
 
-  // 1. Sans IA.
-  const sansIA = await chercherSansIA(p, { lire: lecteurAvecAdresse(deps), attendre: deps.attendre });
+  // 1. Sans IA (gardée dans le passage ; une erreur imprévue : la recherche continue comme si elle n'avait rien trouvé).
+  let deja = memo?.get(architectId);
+  if (!deja && sansEtapeSansIA) {
+    // Déjà lue sans IA récemment : rien à refaire si l'IA ne peut pas partir ; sinon l'IA directement.
+    if (!iaPermise) return { ...RIEN, skipped: "Lue sans IA il y a peu : pas relue." };
+    deja = { r: SANS_IA_VIDE(), enregistre: true };
+    memo?.set(architectId, deja);
+  }
+  if (!deja) {
+    let r: ResultatSansIA;
+    try {
+      r = await chercherSansIA(p, { lire: lecteurAvecAdresse(deps), attendre: deps.attendre });
+    } catch (e) {
+      console.warn("Recherche des coordonnées : l'étape sans IA a échoué, l'IA prend le relais", { architectId, classe: (e as Error)?.name ?? null });
+      r = SANS_IA_VIDE();
+    }
+    deja = { r, enregistre: false };
+    memo?.set(architectId, deja);
+  }
+  const sansIA = deja.r;
   const vSansIA = verificationSansIA(p, sansIA);
-  const essais: Essais = { sitesEssayes: sansIA.essayes, site: sansIA.site, pagesLues: sansIA.pagesLues.length };
+  const essais: Essais = {
+    sitesEssayes: sansIA.essayes,
+    site: sansIA.site,
+    pagesLues: sansIA.pagesLues.length,
+    ...(sansIA.siteAVerifier ? { siteAVerifier: sansIA.siteAVerifier } : {}),
+    ...(sansIA.sansEssai ? { sansEssai: sansIA.sansEssai } : {}),
+  };
   const restant = p.manque.filter((m) => (m === "email" ? !vSansIA.email : !vSansIA.phone));
-  const trouveSansIA = Boolean(vSansIA.email || vSansIA.phone || vSansIA.website);
 
   // 2. Tout est trouvé : aucun appel payant.
-  if (restant.length === 0) return enregistrerSansIA(admin, p, vSansIA, essais, deps);
-
-  // L'IA n'est pas branchée : ce que l'étape sans IA a trouvé est enregistré ; sinon rien ne part (les propositions restent).
-  if (!deps.demander && !process.env.ANTHROPIC_API_KEY) {
-    if (trouveSansIA) return enregistrerSansIA(admin, p, vSansIA, essais, deps, { note: IA_PAS_BRANCHEE });
-    const propositions = await enregistrerPropositions(admin, architectId, null, vSansIA.refusees);
-    return { ...RIEN, skipped: IA_PAS_BRANCHEE, essais, propositions };
+  if (restant.length === 0) {
+    deja.enregistre = true;
+    return enregistrerSansIA(admin, p, vSansIA, essais, deps);
   }
+
+  /**
+   * L'IA ne part pas (pas permise, pas branchée, plafond) : ce que l'étape sans IA a vérifié est écrit, ses propositions
+   * gardées, et l'essai noté « sans_ia » au registre (0 $), SANS marquer la fiche « cherchée » : elle reste à chercher par
+   * l'IA pour ce qui manque. Une seule fois par passage pour une fiche (memo).
+   */
+  const sansLIA = async (raison: string, plus: Partial<ResultatRecherche> = {}): Promise<ResultatRecherche> => {
+    if (deja.enregistre) return { ...RIEN, essais, iaPasPartie: raison, ...plus };
+    deja.enregistre = true;
+    return enregistrerSansIA(admin, p, vSansIA, essais, deps, { iaPasPartie: raison, ...plus }, { marquerCherchee: false });
+  };
+  if (!iaPermise) return sansLIA("L'IA n'est pas partie : le plafond ne couvre pas une recherche de plus.");
+  if (!deps.demander && !process.env.ANTHROPIC_API_KEY) return sansLIA(IA_PAS_BRANCHEE);
 
   // 3. L'IA, pour ce qui manque encore. La réservation : la base est le seul juge (plafond du mois, réservations en cours,
   // double appui, « ne plus contacter »).
@@ -1114,11 +1184,8 @@ export async function chercherCoordonnees(
   if (!r.accorde || !r.recherche_id) {
     const refus = { refus: r.raison ?? ("plafond_atteint" as RaisonRefus), ...(Number.isFinite(resteUsd) ? { resteUsd } : {}) };
     const message = r.message || "La recherche n'a pas été accordée.";
-    // Le plafond refuse l'IA, mais l'étape sans IA a trouvé quelque chose : c'est enregistré, à 0 $ (le refus est rendu aussi).
-    if (trouveSansIA && (r.raison === "plafond_a_zero" || r.raison === "plafond_atteint")) {
-      const fait = await enregistrerSansIA(admin, p, vSansIA, essais, deps, { note: message });
-      return { ...fait, ...refus };
-    }
+    // Le plafond refuse l'IA : l'étape sans IA est enregistrée quand même (0 $), sans marquer la fiche « cherchée ».
+    if (r.raison === "plafond_a_zero" || r.raison === "plafond_atteint") return { ...(await sansLIA(message)), ...refus };
     const propositions = r.raison === "ne_plus_contacter" ? 0 : await enregistrerPropositions(admin, architectId, null, vSansIA.refusees);
     return { ...RIEN, skipped: message, ...refus, essais, propositions };
   }
@@ -1170,7 +1237,7 @@ export async function chercherCoordonnees(
   } catch (e) {
     echec = e;
     // L'IA a échoué, mais l'étape sans IA avait vérifié quelque chose : c'est écrit quand même (rien ne l'a encore été).
-    if (trouveSansIA && !ecrit.email && !ecrit.telephone && !ecrit.site) {
+    if ((vSansIA.email || vSansIA.phone || vSansIA.website) && !ecrit.email && !ecrit.telephone && !ecrit.site) {
       try {
         await ecrireSurLaFiche(admin, architectId, vSansIA, ecrit);
         await enregistrerPropositions(admin, architectId, rechercheId, vSansIA.refusees);

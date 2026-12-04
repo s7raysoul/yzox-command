@@ -74,18 +74,27 @@ test("les bornes de temps : la dernière recherche part assez tôt pour être so
   assert.ok(DERNIER_DEPART_MS + DUREE_MAX_RECHERCHE_MS + MARGE_MS <= COUPURE_MS);
 });
 
-test("plafond à 0 (le réglage par défaut) : aucune recherche ne part, le résultat le dit ; le bouton aussi", async () => {
+test("plafond à 0 (le réglage par défaut) : aucune recherche payante ; le matin lit quand même les fiches sans IA (0 $), sans les marquer ; le bouton aussi", async () => {
   const b = fauxClient({ architects: fiches(5) }, { budgetUsd: 0 });
   const s = service(0.1);
   const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, unknown>;
   assert.equal(s.appels(), 0);
-  assert.equal(b.tables.architectes_recherches.length, 0);
-  assert.equal(r.searched, 0);
-  assert.equal(r.arret, PLAFOND_A_ZERO);
-  assert.equal(phrasePassageArchitectes(r as never), PLAFOND_A_ZERO);
+  assert.deepEqual([...new Set(b.tables.architectes_recherches.map((l) => `${l.declenchee_par}:${l.cout_usd}`))], ["sans_ia:0"]);
+  assert.equal(b.tables.architectes_recherches.length, 5);
+  assert.ok(b.tables.architects.every((a) => a.email_checked_at == null), "aucune fiche marquée « cherchée »");
+  assert.equal(r.searched, 5);
+  assert.equal(r.sansIA, 5);
+  assert.equal(r.spentUsd, 0);
+  assert.equal(r.remaining, 5);
+  assert.ok(String(r.arret).startsWith(PLAFOND_A_ZERO) && /lues sans IA/.test(String(r.arret)));
+  assert.match(phrasePassageArchitectes(r as never), /^5 fiches cherchées \(5 sans IA, sans coût ; 0 par l'IA\)/);
   const un = await runArchitectsJob(b.client, { architectId: "a1" }, { deps: s.deps });
   assert.match(phraseRechercheUneFiche(un as never), /0 \$/);
   assert.equal(s.appels(), 0);
+  // Le matin suivant (plafond toujours à 0) : les fiches lues sans IA il y a peu ne sont pas relues.
+  const avant = b.tables.architectes_recherches.length;
+  await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 });
+  assert.equal(b.tables.architectes_recherches.length, avant);
 });
 
 test("plafond 5 $, coût réel simulé : la tâche s'arrête sans dépasser ; chaque recherche est soldée", async () => {
@@ -94,13 +103,17 @@ test("plafond 5 $, coût réel simulé : la tâche s'arrête sans dépasser ; ch
   const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, number | string>;
   assert.ok(depense(b.tables) <= 5, `dépensé ${depense(b.tables)}`);
   assert.ok(toutesSoldees(b.tables));
-  assert.equal(b.tables.architectes_recherches.length, s.appels(), "une ligne par recherche");
-  assert.equal(r.searched, s.appels());
+  const payantes = b.tables.architectes_recherches.filter((l) => l.declenchee_par === "matin");
+  assert.equal(payantes.length, s.appels(), "une ligne par recherche payante");
+  // Après le refus du plafond, la suite de la file est lue sans IA (0 $), la fiche refusée comprise.
+  assert.equal(b.tables.architectes_recherches.length - payantes.length, 30 - s.appels());
+  assert.equal(r.searched, 30);
+  assert.equal(r.sansIA, 30 - s.appels());
   // Une recherche ne part que si le reste couvre son coût au pire (1,05 $) : au moins 10 recherches à 0,40 $ (4 $), au plus 12.
   assert.ok(s.appels() >= 10 && s.appels() <= 12, `${s.appels()} recherches`);
-  assert.equal(r.arret, PLAFOND_ATTEINT);
+  assert.ok(String(r.arret).startsWith(PLAFOND_ATTEINT));
   assert.equal(r.remaining, 30 - s.appels());
-  assert.match(phrasePassageArchitectes(r as never), /fiches cherchées.*Dépensé : \d,\d0 \$ ; reste du plafond : \d,\d0 \$\. Le plafond du mois est atteint/);
+  assert.match(phrasePassageArchitectes(r as never), /fiches cherchées \(\d+ sans IA, sans coût ; \d+ par l'IA\).*Dépensé : \d,\d0 \$ ; reste du plafond : \d,\d0 \$\. Le plafond du mois est atteint/);
 });
 
 test("trois recherches à la fois au coût au pire : jamais de dépassement, même quand le reste ne couvre plus qu'une recherche", async () => {
@@ -219,7 +232,7 @@ test("le plafond dans la pratique : le cas de l'essai (4 $, 0,074 $ par fiche) v
   // 3 $ : une recherche part tant qu'il reste 1,35 $ (le coût au pire depuis la v4.13) ; à 0,50 $ chacune, 4 recherches (2 $),
   // puis 1 $ de reste : refus seul.
   assert.equal(sc.appels(), 4);
-  assert.equal(rc.arret, PLAFOND_ATTEINT);
+  assert.ok(String(rc.arret).startsWith(PLAFOND_ATTEINT));
   assert.ok(sc.auPlus() <= 3);
 });
 
@@ -237,7 +250,7 @@ test("plafond sous le coût au pire : aucune recherche, et le passage s'arrête 
   const deps: Dependances = { ...s.deps, lirePageAvecAdresse: () => new Promise((_, ko) => setTimeout(() => ko(new Error("introuvable")), 2)) };
   const r = (await runArchitectsJob(b.client, {}, { deps, pause: 0 })) as unknown as Record<string, unknown>;
   assert.equal(s.appels(), 0);
-  assert.equal(r.arret, PLAFOND_ATTEINT);
+  assert.ok(String(r.arret).startsWith(PLAFOND_ATTEINT));
   assert.ok(reservations <= 6, `${reservations} réservations`);
 });
 

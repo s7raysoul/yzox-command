@@ -40,6 +40,8 @@ export const MOTIFS = {
   // L'étape sans IA (l'adresse évidente du site, lue par l'application : src/architects/adresse-evidente.ts).
   evident_verifie: "le site a été trouvé par son adresse évidente, sans IA",
   evident_rien: "aucune adresse évidente du site n'a répondu avec le nom et la localité de la fiche",
+  evident_a_verifier: "un site a été trouvé d'après le nom, sans la rue de la fiche : proposé, rien n'est écrit",
+  devine_a_verifier: "site trouvé d'après le nom du bureau, sans la rue de la fiche",
   autre_domaine: "l'adresse e-mail est sur un autre domaine que le site du bureau",
   // Le service.
   echec: "la recherche a échoué (voir l'erreur)",
@@ -90,6 +92,7 @@ export const DOUTES: Partial<Record<Motif, string>> = {
   plusieurs_numeros: "le site porte plusieurs numéros, et celui-ci n'est ni dans le contact ni près du nom",
   non_verifie: "le nom ou la localité de la fiche ne sont pas sur la page d'accueil de ce site",
   autre_domaine: "l'adresse e-mail est sur un autre domaine que le site du bureau",
+  devine_a_verifier: "site trouvé d'après le nom du bureau : vérifiez que c'est bien lui",
 };
 
 /** Le motif fait-il une proposition ? (Les règles de vie privée sont appliquées avant : un motif « privee » n'arrive jamais ici.) */

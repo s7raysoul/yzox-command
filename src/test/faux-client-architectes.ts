@@ -87,6 +87,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
           cout_usd: cout,
           cout_reserve_usd: cout,
           modele: args.p_modele,
+          cherche_le: new Date().toISOString(),
         });
         return { data: { accorde: true, raison: null, message: "Recherche réservée.", recherche_id: id, reste_usd: reste - cout }, error: null };
       }
@@ -103,7 +104,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
             error: null,
           };
         const id = `r${registre.length + 1}`;
-        registre.push({ id, architect_id: fiche.id, declenchee_par: "sans_ia", demande: args.p_demande, etat: "en_cours", resultat: null, cout_usd: 0, cout_reserve_usd: 0, modele: "adresse du site (sans IA)" });
+        registre.push({ id, architect_id: fiche.id, declenchee_par: "sans_ia", demande: args.p_demande, etat: "en_cours", resultat: null, cout_usd: 0, cout_reserve_usd: 0, modele: "adresse du site (sans IA)", cherche_le: new Date().toISOString() });
         return { data: { accorde: true, raison: null, message: "Recherche réservée (sans IA, sans coût).", recherche_id: id }, error: null };
       }
       if (nom === "coordonnees_reserver_session") {
@@ -119,7 +120,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
             error: null,
           };
         const id = `r${registre.length + 1}`;
-        registre.push({ id, architect_id: fiche.id, declenchee_par: "session", demande: args.p_demande, etat: "en_cours", resultat: null, cout_usd: 0, cout_reserve_usd: 0, modele: "session de travail" });
+        registre.push({ id, architect_id: fiche.id, declenchee_par: "session", demande: args.p_demande, etat: "en_cours", resultat: null, cout_usd: 0, cout_reserve_usd: 0, modele: "session de travail", cherche_le: new Date().toISOString() });
         return { data: { accorde: true, raison: null, message: "Recherche réservée (session de travail, sans coût).", recherche_id: id }, error: null };
       }
       if (nom === "coordonnees_solder") {
@@ -210,6 +211,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
         not: (k: string, op: string, v: unknown) => (filtres.push((l) => (op === "is" && v === null ? l[k] != null : true)), b),
         neq: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) !== v), b),
         gt: () => b,
+        gte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) >= String(v)), b),
         lt: () => b,
         or: () => b,
         maybeSingle: async () => {

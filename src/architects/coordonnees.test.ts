@@ -428,16 +428,19 @@ test("fiche marquée ou collectivité : jamais cherchée (bouton compris), rien 
   }
 });
 
-test("la base refuse la réservation (plafond à 0, atteint, déjà en cours) : rien n'est appelé, la raison est dite", async () => {
+test("la base refuse la réservation (plafond à 0, atteint) : l'IA n'est pas appelée, la raison est dite ; l'essai sans IA est noté à 0 $ sans marquer la fiche", async () => {
   const zero = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
   const s = service(rapport());
   const r = await chercherCoordonnees(zero.client, "a1", { declencheePar: "matin", deps: s.deps });
   assert.equal(r.refus, "plafond_a_zero");
-  assert.match(r.skipped ?? "", /0 \$/);
+  assert.match(r.iaPasPartie ?? "", /0 \$/);
   const court = fauxClient({ architects: [fiche()] }, { budgetUsd: 0.5 });
   assert.equal((await chercherCoordonnees(court.client, "a1", { declencheePar: "matin", deps: s.deps })).refus, "plafond_atteint");
   assert.equal(s.appels(), 0);
-  assert.equal(zero.tables.architectes_recherches.length + court.tables.architectes_recherches.length, 0);
+  for (const b of [zero, court]) {
+    assert.deepEqual(b.tables.architectes_recherches.map((l) => [l.declenchee_par, l.cout_usd, l.resultat]), [["sans_ia", 0, "rien"]]);
+    assert.equal(b.tables.architects[0].email_checked_at, null, "la fiche reste à chercher par l'IA");
+  }
 });
 
 test("double appui sur le bouton : la seconde recherche est refusée par la base (« déjà en cours »), une seule part", async () => {

@@ -6,6 +6,10 @@
 // Règles :
 //   - un site deviné n'est retenu que si sa page d'accueil porte le nom de la fiche ET sa localité, et que son domaine passe
 //     la règle du site du bureau (estLeSiteDuBureau, sur l'adresse essayée et sur l'adresse finale après redirection) ;
+//   - même retenu, un site deviné n'ÉCRIT RIEN sur la fiche sans PREUVE FORTE (relecture du 4.12.2026 : « zorglub.ch » peut
+//     être le site d'un électricien homonyme de la même ville) : la rue de l'adresse de la fiche doit être écrite sur une des
+//     pages lues (l'accueil, la page contact…). Sans elle, le site, l'e-mail et le téléphone lus deviennent des propositions
+//     (« site trouvé d'après le nom du bureau : vérifiez que c'est bien lui ») et l'IA part comme si rien n'avait été trouvé ;
 //   - jamais d'adresse devinée pour une fiche qui n'est pas un bureau (personne, ou nature inconnue) : seulement le site déjà
 //     connu et cru de la fiche (« manuel », « verifie ») ou vérifié comme dans la recherche payante ;
 //   - une coordonnée n'est jamais devinée : elle est lue sur la page ; un e-mail sur un autre domaine que le site (une agence
@@ -61,7 +65,69 @@ export type ResultatSansIA = {
   /** Les coordonnées vues sur le site mais refusées : des propositions. */
   refusees: Refusee[];
   motifs: string[];
+  /** Un site deviné, lu, mais sans la rue de la fiche (pas de preuve forte) : proposé seulement ; null sinon. */
+  siteAVerifier: string | null;
+  /** Rien n'a été essayé : le nom ne donne aucune adresse (« nom »), ou la fiche n'est pas un bureau (« personne »). */
+  sansEssai?: "nom" | "personne";
 };
+
+/** Les types de voie et leurs abréviations, dans le texte à plat (texteDeLaPage). */
+const TYPES_DE_VOIE: [string, string][] = [
+  ["rue", "rue|r\\.?"],
+  ["route", "route|rte\\.?"],
+  ["chemin", "chemin|ch\\.?"],
+  ["avenue", "avenue|av\\.?|ave\\.?"],
+  ["place", "place|pl\\.?"],
+  ["boulevard", "boulevard|bd\\.?|boul\\.?"],
+  ["impasse", "impasse|imp\\.?"],
+  ["quai", "quai"],
+  ["allee", "allee"],
+  ["sentier", "sentier|sent\\.?"],
+  ["passage", "passage"],
+  ["promenade", "promenade|prom\\.?"],
+  ["faubourg", "faubourg|fbg\\.?"],
+  ["ruelle", "ruelle"],
+  ["esplanade", "esplanade"],
+  ["grand", "grand"],
+];
+const PARTICULES = new Set(["de", "du", "des", "la", "le", "les", "l", "d", "da", "del", "di"]);
+const ENTRE = "[^a-z0-9]+(?:(?:de|du|des|la|le|les|l|d|da|del|di)[^a-z0-9]+)*";
+
+/**
+ * La rue de l'adresse d'une fiche, en expression à chercher dans le texte d'une page (texteDeLaPage), ou null s'il n'y en a
+ * pas (adresse vide, numéro postal et localité seulement, case postale). « Route de Cully 35 » : « route » ou « rte. », puis
+ * « de » facultatif, puis « cully » ; « Bahnhofstrasse 5 » : « bahnhofstrasse » ou « bahnhofstr. ». Le numéro n'est pas exigé.
+ */
+export function rueDeLAdresse(adresse: string | null | undefined): RegExp | null {
+  if (!adresse) return null;
+  for (const segment of adresse.split(/\s*,\s*/)) {
+    const t = texteDeLaPage(segment).trim();
+    if (!/[a-z]/.test(t) || /^(?:ch-)?\d{4}\b/.test(t) || /^(?:case postale|cp|postfach|c\.p\.)\b/.test(t)) continue;
+    const mots = [...t.matchAll(/[a-z0-9]+/g)].map((m) => m[0]).filter((m) => !/^\d+[a-z]?$|^\d+bis$/.test(m));
+    if (mots.length === 0) continue;
+    const type = TYPES_DE_VOIE.find(([nom, alt]) => (nom === "grand" ? mots[0] === "grand" && mots[1] === "rue" : new RegExp(`^(?:${alt})$`).test(mots[0])));
+    const echapper = (m: string) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (type) {
+      const nom = mots.slice(1).filter((m) => !PARTICULES.has(m));
+      if (nom.length === 0 || !nom.some((m) => m.length >= 3)) continue;
+      const voie = type[0] === "grand" ? "grand[^a-z0-9]*rue" : `(?:${type[1]})`;
+      const reste = type[0] === "grand" ? nom.filter((m) => m !== "rue") : nom;
+      const corps = reste.map(echapper).join(ENTRE);
+      return new RegExp(`(?<![a-z0-9])${voie}${reste.length ? ENTRE + corps : ""}(?![a-z0-9])`);
+    }
+    // Sans type de voie en tête (« Bahnhofstrasse 5 », « Grand-Places 3 ») : les mots de la rue, « strasse » abrégé ou non.
+    if (!mots.some((m) => m.length >= 4)) continue;
+    const corps = mots.map((m) => echapper(m).replace(/(strasse|str)$/, "(?:strasse|str\\.?)")).join(ENTRE);
+    return new RegExp(`(?<![a-z0-9])${corps}(?![a-z0-9])`);
+  }
+  return null;
+}
+
+/** La rue de la fiche est-elle écrite dans ce texte de page (texteDeLaPage) ? Sans rue connue : non. */
+export function rueSurLaPage(texte: string, adresse: string | null | undefined): boolean {
+  const re = rueDeLAdresse(adresse);
+  return re !== null && re.test(texte);
+}
 
 const LIAISONS = new Set(["et", "und", "and"]);
 const ETIQUETTE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -133,7 +199,14 @@ export function pagesUtiles(html: string, accueil: string, max = PAGES_MAX - 1):
     if (/\.(?:pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|mp4)$/i.test(u.pathname)) continue;
     u.hash = "";
     if (u.pathname === "/" && !u.search) continue;
-    const quoi = `${decodeURIComponent(u.pathname).toLowerCase()} ${texteDeLaPage(m[2])}`
+    // Un chemin mal encodé (« /offre-100%-sur-mesure ») : lu tel quel, jamais une erreur.
+    let chemin = u.pathname;
+    try {
+      chemin = decodeURIComponent(u.pathname);
+    } catch {
+      // Gardé encodé.
+    }
+    const quoi = `${chemin.toLowerCase()} ${texteDeLaPage(m[2])}`
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
       .replace(/\s+/g, "-");
@@ -201,7 +274,7 @@ export async function chercherSansIA(p: FichePrete, deps: DependancesSansIA): Pr
   const bureau = f.nature === "bureau";
   const pasUnBureau = !bureau;
   const o: OptionsSite = { bureau, localites, localiteDeLaFiche: localityOf(f.address), adresse: f.address };
-  const r: ResultatSansIA = { essayes: [], site: null, siteDevine: false, pagesLues: [], email: null, phone: null, refusees: [], motifs: [] };
+  const r: ResultatSansIA = { essayes: [], site: null, siteDevine: false, pagesLues: [], email: null, phone: null, refusees: [], motifs: [], siteAVerifier: null };
   const lire = async (url: string): Promise<PageLue | null> => {
     if (maintenant() >= fin) return null;
     let minuterie: ReturnType<typeof setTimeout> | undefined;
@@ -251,6 +324,7 @@ export async function chercherSansIA(p: FichePrete, deps: DependancesSansIA): Pr
       }
     }
     if (!r.site && r.essayes.length > 0) r.motifs.push(code("site", "evident_rien"));
+    if (r.essayes.length === 0) r.sansEssai = bureau ? "nom" : "personne";
   }
   if (!accueil || !r.site) return r;
 
@@ -326,5 +400,24 @@ export async function chercherSansIA(p: FichePrete, deps: DependancesSansIA): Pr
   }
   // Ce qui a été gardé ne se propose pas (un même numéro refusé sur une page, gardé sur une autre).
   r.refusees = r.refusees.filter((x) => !(x.sorte === "email" && x.valeur === r.email?.valeur) && !(x.sorte === "telephone" && x.valeur === r.phone?.valeur));
+
+  // 4. La preuve forte d'un site deviné : la rue de la fiche, écrite sur une des pages lues. Sans elle, rien n'est gardé :
+  // le site, l'e-mail et le téléphone lus deviennent des propositions, et l'IA part comme si rien n'avait été trouvé.
+  if (r.siteDevine && !pages.some((pg) => rueSurLaPage(texteDeLaPage(pg.html), f.address))) {
+    const doute = "devine_a_verifier";
+    const site = r.site;
+    r.refusees = [
+      { sorte: "site", valeur: site, url: accueil.url, motif: doute },
+      ...(r.email ? [{ sorte: "email" as const, valeur: r.email.valeur, url: r.email.url, motif: doute }] : []),
+      ...(r.phone ? [{ sorte: "telephone" as const, valeur: r.phone.valeur, url: r.phone.url, motif: doute }] : []),
+      ...r.refusees,
+    ];
+    r.siteAVerifier = site;
+    r.site = null;
+    r.siteDevine = false;
+    r.email = null;
+    r.phone = null;
+    r.motifs = r.motifs.map((m) => (m === code("site", "evident_verifie") ? code("site", "evident_a_verifier") : m));
+  }
   return r;
 }
