@@ -7,8 +7,14 @@ import { adresseDuCarnet, argumentsDeRecherche, lieuDeLaFiche, lireFiltres, lire
 import { searchKey } from "@/architects/normalize";
 import { REPORT_RATE, phraseCorriges, reporterLEmail } from "@/architects/recipients";
 import { isSafePublicUrl } from "@/architects/safe-url";
+import { adresseApresAjout, ajouterDepuisLeRegistre, lancerApresAjout, type Lancement } from "@/architects/annuaire";
+import { lireBudget } from "@/architects/plafond";
+import { entrepriseParUid } from "@/architects/registre";
 import { requireUser } from "@/lib/auth";
+import { refusHorsEquipe } from "@/lib/equipe";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
+import { startArchitectSearch } from "../jobs-actions";
 
 type FormState = { error?: string; message?: string } | null;
 
@@ -139,9 +145,20 @@ export type EtatAjout = {
   error?: string;
   /** Le bureau existe déjà : rien n'est écrit, l'écran mène à sa fiche. */
   existe?: { id: string; message: string; existante: FicheExistante; conseil: string | null };
-  /** Le bureau est ajouté : l'écran ouvre sa fiche. */
-  cree?: { id: string; message: string };
+  /** Le bureau est ajouté : l'écran ouvre sa fiche (`adresse` : avec la raison quand la recherche des coordonnées n'est pas partie). */
+  cree?: { id: string; message: string; adresse: string };
 } | null;
+
+/** Après un ajout : la recherche de l'e-mail et du téléphone part toute seule, sous le plafond (src/architects/annuaire.ts). */
+async function lancerLaRecherche(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], id: string): Promise<Lancement> {
+  return lancerApresAjout(supabase, id, {
+    iaBranchee: Boolean(process.env.ANTHROPIC_API_KEY),
+    lireLeBudget: () => lireBudget(supabase),
+    lancer: (fiche) => startArchitectSearch(fiche),
+  });
+}
+
+const MESSAGE_RECHERCHE = " La recherche de son e-mail et de son téléphone a commencé.";
 
 /** « Ajouter un architecte » : vérifie le formulaire, puis architecte_ajouter (un bureau ajouté, ou celui qui existe déjà). */
 export async function ajouterArchitecte(_prev: EtatAjout, formData: FormData): Promise<EtatAjout> {
@@ -155,7 +172,38 @@ export async function ajouterArchitecte(_prev: EtatAjout, formData: FormData): P
   if (r.etat === "existe") return { existe: { id: r.id, message: r.message, existante: r.existante, conseil: r.conseil } };
   // Le téléphone donné ici est noté « manuel » par architecte_ajouter elle-même (20261209100000).
   revalidatePath("/architectes");
-  return { cree: { id: r.id, message: r.message } };
+  // Comme pour une fiche prise au registre : la recherche des coordonnées part toute seule, sous le plafond.
+  const lancement = await lancerLaRecherche(supabase, r.id);
+  return { cree: { id: r.id, message: r.message + (lancement.lancee ? MESSAGE_RECHERCHE : ""), adresse: adresseApresAjout(r.id, lancement) } };
+}
+
+export type EtatRegistre = { error: string } | { id: string; adresse: string; message: string };
+
+/**
+ * « Ajouter et chercher ses coordonnées » (une entreprise du registre du commerce) : l'entreprise est relue au registre par
+ * son numéro IDE (rien de ce que le navigateur envoie d'autre n'est écrit), la fiche est créée par la clé de service après
+ * la vérification de la session (origine « annuaire », avec sa source), puis la recherche de l'e-mail et du téléphone part
+ * toute seule, sous le plafond. Déjà au carnet (même nom normalisé ou même numéro) : aucune seconde fiche, celle-là est
+ * complétée là où elle est vide et s'ouvre, sans recherche payante.
+ */
+export async function ajouterDuRegistre(uid: string): Promise<EtatRegistre> {
+  const { supabase, user } = await requireUser();
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
+  const numero = String(uid ?? "");
+  if (!/^CHE\d{9}$/.test(numero)) return { error: "Entreprise introuvable au registre." };
+  const e = await entrepriseParUid(numero);
+  if (e === "muet") return { error: "Le registre du commerce ne répond pas pour l'instant : rien n'est ajouté. Réessayez dans un moment." };
+  if (!e) return { error: "Cette entreprise n'est plus au registre du commerce : rien n'est ajouté." };
+  const r = await ajouterDepuisLeRegistre(createAdminClient(), e);
+  if (r.etat === "refus") return { error: r.message };
+  revalidatePath("/architectes");
+  revalidatePath(`/architectes/${r.id}`);
+  if (r.etat === "existe") {
+    return { id: r.id, adresse: `/architectes/${r.id}`, message: r.complete ? "Déjà dans votre carnet : fiche complétée avec le registre." : "Déjà dans votre carnet." };
+  }
+  const lancement = await lancerLaRecherche(supabase, r.id);
+  return { id: r.id, adresse: adresseApresAjout(r.id, lancement), message: `Fiche ajoutée depuis le registre du commerce.${lancement.lancee ? MESSAGE_RECHERCHE : ""}` };
 }
 
 /**

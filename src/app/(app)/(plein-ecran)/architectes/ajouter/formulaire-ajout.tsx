@@ -42,8 +42,9 @@ export function FormulaireAjout({ nom, canton: canton0, nature: natureDonnee, bu
   const [etat, envoyer, enCours] = useActionState<EtatAjout, FormData>(async (prev, formData) => {
     const rendu = await ajouterArchitecte(prev, formData);
     if (rendu?.cree) {
-      montrer(rendu.cree.message);
-      router.push(`/architectes/${rendu.cree.id}`);
+      // La fiche s'ouvre ; la recherche de ses coordonnées est déjà partie (ou la fiche dit pourquoi elle ne l'est pas).
+      montrer(rendu.cree.message, { suivre: true });
+      router.push(rendu.cree.adresse);
     }
     return rendu;
   }, null);

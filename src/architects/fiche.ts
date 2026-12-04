@@ -94,3 +94,21 @@ export function phraseDuJournal(lignes: LigneJournal[], nomDe: (id: string | nul
   const phrase = morceaux.join(", ");
   return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}.`;
 }
+
+/**
+ * Un chantier dont l'enquête n'est pas close : sa fin d'enquête (inquiry_end) est aujourd'hui ou plus tard ; sans date
+ * d'enquête (un appel d'offres), le délai de l'offre (offer_deadline). Sans aucune de ces dates : pas « en cours ».
+ */
+export function enqueteEnCours(p: { inquiry_end: string | null; offer_deadline?: string | null }, aujourdhui: string): boolean {
+  if (p.inquiry_end) return p.inquiry_end.slice(0, 10) >= aujourdhui;
+  return Boolean(p.offer_deadline && p.offer_deadline.slice(0, 10) >= aujourdhui);
+}
+
+/**
+ * La fiche n'a aucune mise à l'enquête en cours : le dire, avec la raison la plus fréquente (les avis de Vaud et de Genève ne
+ * nomment pas l'architecte : seuls ceux de Fribourg et de Neuchâtel relient un chantier à sa fiche).
+ */
+export function phraseSansEnqueteEnCours(aDesChantiers: boolean): string {
+  const debut = aDesChantiers ? "Aucune mise à l'enquête en cours pour l'instant." : "Aucune mise à l'enquête connue pour l'instant.";
+  return `${debut} Seuls les avis de Fribourg et de Neuchâtel nomment l'architecte : ceux de Vaud et de Genève ne s'y retrouvent pas.`;
+}
