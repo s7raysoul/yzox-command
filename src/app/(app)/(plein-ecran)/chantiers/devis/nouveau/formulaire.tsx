@@ -12,6 +12,7 @@ import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
 import { BOUTON_BLOQUE, CREATION_INCERTAINE, messageApresCreation, DEVIS_TROUVES, estDepotDejaServi, phraseDeReverification, issueDeLaCreation, RIEN_N_A_ETE_CREE, VERIFICATION_EN_COURS, VERIFICATION_IMPOSSIBLE, verifierLaCreation, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
 import { AnnonceDuDepot, DepotDesPlans, DevisDuDepotListe, SansPrix, type PlanDuDossier } from "./plans-vue";
 import type { DevisDuDepot } from "@/quotes/depot-plans";
+import { oublierLesPlans, plansRepris } from "@/quotes/plans-en-attente";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
@@ -38,6 +39,7 @@ export function FormulaireNouveauDevis({
   architecte,
   fiche,
   plans,
+  membre = null,
 }: {
   entreprises: Entreprise[];
   cochee: string | null;
@@ -51,6 +53,8 @@ export function FormulaireNouveauDevis({
   fiche: FicheChoisie | null;
   /** « Partir des plans » : ouvert d'office (?plans=1), le plan publié du chantier, les plans de son dossier, les travaux. */
   plans?: { ouvert: boolean; publie: boolean; dossier: PlanDuDossier[]; description: string; sansPrix?: string[] };
+  /** Le membre connecté : les plans lâchés sur la page du chantier ne sont repris que par lui (plans-en-attente). */
+  membre?: string | null;
 }) {
   const router = useRouter();
   const montrer = useMessage();
@@ -71,11 +75,15 @@ export function FormulaireNouveauDevis({
   const [enCours, demarrer] = useTransition();
   // « Partir des plans », sur place : les plans, les travaux à chiffrer, et un seul départ (UnSeulDepart).
   const [avecPlans, setAvecPlans] = useState(Boolean(plans?.ouvert));
-  const [fichiers, setFichiers] = useState<File[]>([]);
+  // Les plans lâchés sur la page du chantier (ordinateur, plans-en-attente) : ajoutés par le même chemin qu'un choix de fichiers.
+  const [lachesSurLeChantier] = useState(() =>
+    plansRepris(Boolean(plans?.ouvert), projet?.id, membre, MAX_PLANS - (plans?.publie ? 1 : 0) - (plans?.dossier ?? []).filter((p) => p.coche).length),
+  );
+  const [fichiers, setFichiers] = useState<File[]>(lachesSurLeChantier.fichiers);
   const [description, setDescription] = useState(plans?.description ?? "");
   const [publie, setPublie] = useState(Boolean(plans?.publie));
   const [dossier, setDossier] = useState<PlanDuDossier[]>(plans?.dossier ?? []);
-  const [refusPlans, setRefusPlans] = useState<string | null>(null);
+  const [refusPlans, setRefusPlans] = useState<string | null>(lachesSurLeChantier.refus);
   const [etape, setEtape] = useState<string | null>(null);
   const [depart] = useState(() => new UnSeulDepart());
   // Une création dont la réponse s'est perdue : on ne sait pas si le devis existe ; rien ne repart avant de le savoir.
@@ -138,6 +146,18 @@ export function FormulaireNouveauDevis({
       document.getElementById(id)?.scrollIntoView({ behavior: reduit ? "auto" : "smooth", block: bloc });
     });
   }
+
+  // Ouverte d'office sur les plans (?plans=1, « Déposez ici les plans téléchargés » de la page du chantier) : le dépôt vient à
+  // l'écran tout de suite ; au téléphone, il est sous le client, l'adresse et l'e-mail (vu au navigateur, 390 px).
+  const ouvertDOffice = Boolean(plans?.ouvert);
+  useEffect(() => {
+    if (!ouvertDOffice) return;
+    oublierLesPlans();
+    requestAnimationFrame(() => {
+      const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document.getElementById("depot-des-plans")?.scrollIntoView({ behavior: reduit ? "auto" : "smooth", block: "start" });
+    });
+  }, [ouvertDOffice]);
 
   function basculer(id: string) {
     if (griseePourLesPlans(id)) return;

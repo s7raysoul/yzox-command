@@ -21,11 +21,13 @@ export const MOTS_ETAT: Record<EtatDuDevis, { un: string; plusieurs: string }> =
 };
 
 /** Adresse du nouveau devis ; depuis un chantier (et l'entreprise pour laquelle il est gardé) ou la fiche d'un client. */
-export function adresseNouveauDevis(depuis?: { projet?: string | null; entreprise?: string | null; client?: string | null }) {
+export function adresseNouveauDevis(depuis?: { projet?: string | null; entreprise?: string | null; client?: string | null; plans?: boolean }) {
   const p = new URLSearchParams();
   if (depuis?.client) p.set("client", depuis.client);
   if (depuis?.projet) p.set("projet", depuis.projet);
   if (depuis?.entreprise) p.set("entreprise", depuis.entreprise);
+  // « Partir des plans » ouvert d'office : le dépôt des plans est là dès l'ouverture de la feuille.
+  if (depuis?.plans) p.set("plans", "1");
   const q = p.toString();
   return `/chantiers/devis/nouveau${q ? `?${q}` : ""}`;
 }
