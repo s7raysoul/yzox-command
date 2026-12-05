@@ -796,3 +796,10 @@ test("point 7 : « participation citoyenne » reste ; « citoyen de Bulle » est
   const sansPage = validerDossier(rapport({ bureau: { ...rapport().bureau, source_url: null, specialites: ["logement", "rénovation"], taille_min: 8, realisations: [] } }), { bureau: true });
   assert.ok("dossier" in sansPage && sansPage.dossier.bureau.specialites.length === 0 && sansPage.dossier.lignesEcartees === 3);
 });
+
+test("une ancienne lecture gratuite qui disait « nom d'une personne » ne le dit plus si la règle actuelle ne le dit plus", () => {
+  const lu = (nom: string) =>
+    dossierLu({ version: 2, registre: { officiel: { raison: nom } }, bureau: {}, complet: false, lectureGratuite: "Le nom du bureau est celui d'une personne : aucune adresse de site n'est devinée. Rien de vérifié sur le site." }, { nomDuBureau: nom })?.lectureGratuite;
+  assert.equal(lu("A Carré Architecture et aménagement SA"), "Rien de vérifié sur le site.");
+  assert.equal(lu("F. Exemplo SA"), "Le nom du bureau est celui d'une personne : aucune adresse de site n'est devinée. Rien de vérifié sur le site.");
+});

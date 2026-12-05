@@ -20,7 +20,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { IA_PAS_BRANCHEE } from "@/lib/ia";
-import { adressesEvidentes, chercherSansIA, type ResultatSansIA } from "./adresse-evidente";
+import { adressesEvidentes, chercherSansIA, nomDePersonneSeul, type ResultatSansIA } from "./adresse-evidente";
 import {
   CONSIGNE_SYSTEME,
   chercherCoordonnees,
@@ -528,7 +528,12 @@ function lectureGratuiteSure(v: unknown, nomDuBureau: string | null, juge: Juge)
   if (!t) return null;
   const permises = new Set(nomDuBureau ? adressesEvidentes(nomDuBureau, { bureau: true }).map((u) => domaineDe(u)) : []);
   const encorePermise = (morceau: string) => [...morceau.matchAll(/[a-z0-9][a-z0-9.-]*\.(?:ch|com)\b/gi)].every((m) => permises.has(m[0].toLowerCase()));
-  const phrases = t.split(/(?<=\.)\s+(?=\p{Lu})/u).filter((ph) => !/^(?:Adresses? du site essayées?|Site trouvé d'après le nom)/.test(ph) || encorePermise(ph));
+  // « Le nom du bureau est celui d'une personne » ne reste que si la règle actuelle le dit encore (« A Carré Architecture » non).
+  const encorePersonne = nomDuBureau ? nomDePersonneSeul(nomDuBureau) : false;
+  const phrases = t
+    .split(/(?<=\.)\s+(?=\p{Lu})/u)
+    .filter((ph) => !/^(?:Adresses? du site essayées?|Site trouvé d'après le nom)/.test(ph) || encorePermise(ph))
+    .filter((ph) => !/^Le nom du bureau est celui d'une personne/.test(ph) || encorePersonne);
   return phrases.join(" ").trim() || null;
 }
 
