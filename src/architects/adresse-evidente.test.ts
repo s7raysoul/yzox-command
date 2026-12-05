@@ -356,3 +356,21 @@ test("D : un nom de bureau qui est celui d'une personne : la lecture gratuite le
   const { phraseDesEssais } = await import("./phrases");
   assert.equal(phraseDesEssais({ sansEssai: "nom_de_personne" }), "Le nom du bureau est celui d'une personne : aucune adresse de site n'est devinée.");
 });
+
+test("point 3 : une lettre seule n'est une initiale que devant un nom ; une société au nom de famille-prénom garde « nom-architectes.ch »", async () => {
+  const { nomDePersonneSeul } = await import("./adresse-evidente");
+  for (const nom of ["Groupe E Connect SA", "A Carré Architecture et aménagement SA", "Plan B Architectes", "Bureau A Sàrl", "Atelier X Architectes"]) {
+    assert.ok(!nomDePersonneSeul(nom), nom);
+  }
+  assert.ok(adressesEvidentes("Groupe E Connect SA", bureau).length > 0);
+  assert.ok(adressesEvidentes("A Carré Architecture et aménagement SA", bureau).length > 0);
+  // « F Exemplo AG » reste une personne.
+  assert.ok(nomDePersonneSeul("F Exemplo AG"));
+  // Un nom de famille qui est aussi un prénom, avec un mot du métier ET une forme de société : une société.
+  const kaspar = adressesEvidentes("Kaspar architectes EPFZ SA", bureau);
+  assert.ok(kaspar.includes("https://www.kaspar-architectes.ch/"), kaspar.join(" "));
+  assert.ok(!kaspar.includes("https://www.kaspar.ch/"), "jamais le nom seul");
+  assert.ok(!nomDePersonneSeul("Kaspar architectes EPFZ SA"));
+  // Sans forme de société, c'est toujours un prénom et un nom possibles.
+  assert.deepEqual(adressesEvidentes("Kaspar Exemplo architectes", bureau), []);
+});

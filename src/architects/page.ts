@@ -325,6 +325,21 @@ const AUTRES_METIERS = new Set([
   "chantier", "materiaux", "bois", "piscine", "piscines",
 ]);
 
+/** Une forme de société écrite dans un nom (« SA », « AG », « Sàrl », « GmbH », « Sagl », « SNC »). */
+export const FORME_DE_SOCIETE = /(?<![\p{L}])(?:SA|AG|S\.A\.|S[àa]rl|S\.?[àa]\.?\s?r\.?l\.?|GmbH|Sagl|SNC)(?![\p{L}])/u;
+
+/**
+ * Le nom d'une société dont le seul mot propre (hors métier) est un nom de famille qui est aussi un prénom, avec un mot du
+ * métier ET une forme de société (« Kaspar architectes EPFZ SA », « Holzbau Rüedi AG ») : ce mot ; sinon null. Pas avec une
+ * initiale (« F. Kaspar SA » reste le nom d'une personne).
+ */
+export function societeAuPrenom(nom: string): string | null {
+  if (!FORME_DE_SOCIETE.test(nom) || /(?:^|\s)\p{L}{1,2}\.(?:\s|-|$)/u.test(nom)) return null;
+  const mots = searchKey(nom).split(" ").filter((m) => m && m.length > 2);
+  const propres = mots.filter((m) => !motDeMetier(m));
+  return propres.length === 1 && PRENOMS.has(propres[0]) && mots.some((m) => motDeMetier(m)) ? propres[0] : null;
+}
+
 /** Un mot de métier ou un mot commun d'un nom de bureau (« architecte », « atelier », « bureau », « design »…) ; un prénom n'en est jamais un (« Pierre »). */
 export function motDeMetier(m: string): boolean {
   return (NON_DISTINCTIFS.has(m) || AUTRES_METIERS.has(m)) && !PRENOMS.has(m);
@@ -420,6 +435,15 @@ export function estLeSiteDuBureau(url: string | null | undefined, nom: string, s
   const formes = formesDuNom(nom);
   const tousLesMots = new Set(formes.flat());
   if (morceaux.some((m) => AUTRES_METIERS.has(m) && !tousLesMots.has(m))) return false;
+  // Un prénom n'est jamais un mot distinctif (un domaine fait d'un prénom n'est pas le site du bureau), sauf dans le nom d'une
+  // société dont c'est le seul mot propre, avec un mot du métier et une forme de société (« Kaspar architectes EPFZ SA »).
+  // Ce mot n'est accepté qu'avec un mot du métier du nom dans le même domaine (« kaspar-architectes.ch », jamais « kaspar.ch »).
+  const prenomDeSociete = societeAuPrenom(nom);
+  if (prenomDeSociete) {
+    const colle = morceaux.join("");
+    const metiers = [...tousLesMots].filter((m) => m.length > 2 && motDeMetier(m));
+    if (colle.includes(prenomDeSociete) && metiers.some((m) => colle.includes(m))) return true;
+  }
   const distinctif = (m: string) => m.length >= 4 && !NON_DISTINCTIFS.has(m) && !PRENOMS.has(m) && !estLocalite(m);
   for (const mots of formes) {
     if (morceaux.some((m) => distinctif(m) && mots.includes(m))) return true;

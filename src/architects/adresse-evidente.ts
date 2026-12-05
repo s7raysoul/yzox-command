@@ -23,7 +23,7 @@ import { isEmail } from "@/lib/validation";
 import type { CoordonneeGardee, FichePrete, Refusee } from "./coordonnees";
 import { code } from "./motifs";
 import { localityOf, searchKey } from "./normalize";
-import { PRENOMS, adresseDuDomaineDuBureau, estLeSiteDuBureau, motDeMetier, examinerLaPage, localiteSurLaPage, motsSignificatifs, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
+import { PRENOMS, adresseDuDomaineDuBureau, estLeSiteDuBureau, motDeMetier, societeAuPrenom as societeAuPrenomDuNom, examinerLaPage, localiteSurLaPage, motsSignificatifs, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
 import { isSafePublicUrl } from "./safe-url";
 import { sourceInterdite } from "./sites-interdits";
 import { estUnMobile, telephoneEnregistre, telephoneSuisse } from "./telephone";
@@ -215,18 +215,40 @@ const ETIQUETTE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
  * liste ; une initiale, « F. », « Ch. », « J.-L. », ou une lettre seule ; un prénom composé dont une moitié est connue, « Jean-
  * Louis », compte entier), les noms de personne (les voisins d'un prénom), et ses mots propres (hors métier).
  */
-function analyseDuNom(nom: string): { tous: string[]; propres: string[]; prenoms: Set<string>; personne: Set<string>; queDesPersonnes: boolean } {
+/** Des mots courants qu'une lettre seule peut précéder sans être une initiale (« A Carré », « Plan B »). */
+const MOTS_COURANTS = new Set(["carre", "plus", "point", "deux", "trois", "quatre", "cinq", "zero", "un", "une", "et", "la", "le", "les", "du", "de", "des", "ou", "connect", "line", "plan", "projet", "studio"]);
+
+function analyseDuNom(nom: string): {
+  tous: string[];
+  propres: string[];
+  prenoms: Set<string>;
+  personne: Set<string>;
+  queDesPersonnes: boolean;
+  societeAuPrenom: boolean;
+} {
   const tous = searchKey(nom)
     .split(" ")
     .filter((m) => m && !LIAISONS.has(m));
   const prenomsDuNom = new Set<string>();
-  for (const brut of nom.split(/\s+/)) {
+  const initiales = new Set<string>();
+  const bruts = nom.split(/\s+/).filter(Boolean);
+  bruts.forEach((brut, i) => {
     const mots = searchKey(brut).split(" ").filter(Boolean);
-    // Une initiale : « F. », « Ch. », « J.-L. », ou une majuscule écrite seule (« F Exemplo ») ; pas le « d » de « d'architecture ».
-    const initiale = /^\p{L}{1,2}\.(?:-?\p{L}{1,2}\.)*$/u.test(brut) || /^\p{Lu}$/u.test(brut);
+    // Une initiale : « F. », « Ch. », « J.-L. » ; une majuscule seule seulement juste avant un mot qui n'est ni du métier ni
+    // courant, et pas après un mot du métier (« F Exemplo » oui ; « Groupe E Connect », « Plan B », « Bureau A », « Atelier X »,
+    // « A Carré » non). Jamais le « d » de « d'architecture ».
+    const pointee = /^\p{L}{1,2}\.(?:-?\p{L}{1,2}\.)*$/u.test(brut);
+    let lettreSeule = false;
+    if (/^\p{Lu}$/u.test(brut)) {
+      const suivant = searchKey(bruts[i + 1] ?? "").split(" ")[0] ?? "";
+      const precedent = searchKey(bruts[i - 1] ?? "").split(" ").filter(Boolean).pop() ?? "";
+      lettreSeule = suivant.length > 2 && !motDeMetier(suivant) && !MOTS_COURANTS.has(suivant) && !(precedent && motDeMetier(precedent));
+    }
+    const initiale = pointee || lettreSeule;
+    if (initiale) for (const m of mots) initiales.add(m);
     const compose = brut.includes("-") && mots.length > 1 && mots.some((m) => PRENOMS.has(m)) && mots.every((m) => !motDeMetier(m));
     if (initiale || compose) for (const m of mots) prenomsDuNom.add(m);
-  }
+  });
   const prenoms = new Set(tous.filter((m) => PRENOMS.has(m) || prenomsDuNom.has(m)));
   const personne = new Set<string>(prenoms);
   tous.forEach((m, i) => {
@@ -236,8 +258,11 @@ function analyseDuNom(nom: string): { tous: string[]; propres: string[]; prenoms
   const propres = tous.filter((m) => !motDeMetier(m) && m.length > 2 && !prenoms.has(m));
   // Le nom ne dit qu'une personne : aucun mot propre hors prénoms et noms de personne (« F. Exemplo SA », « Kevin Exemplo
   // Architecte », « Exemplo Luc architecte »), ou un seul prénom.
-  const queDesPersonnes = prenoms.size > 0 && propres.every((m) => personne.has(m));
-  return { tous, propres, prenoms, personne, queDesPersonnes };
+  // Une société dont le seul mot propre est un nom de famille qui est aussi un prénom, avec un mot du métier ET une forme de
+  // société (« Kaspar architectes EPFZ SA », « Holzbau Rüedi AG ») : c'est le nom d'une société ; « nom-architectes.ch » reste.
+  const societe = initiales.size === 0 && prenoms.size === 1 && propres.length === 0 && societeAuPrenomDuNom(nom) !== null;
+  const queDesPersonnes = !societe && prenoms.size > 0 && propres.every((m) => personne.has(m));
+  return { tous, propres, prenoms, personne, queDesPersonnes, societeAuPrenom: societe };
 }
 
 /** Le nom du bureau est-il celui d'une personne (aucune adresse n'est alors devinée) ? */
@@ -257,7 +282,14 @@ export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
   //     que de noms de personne ;
   //   - une adresse d'un seul mot seulement si le nom n'a qu'un mot propre, de 3 caractères au moins, qui n'est pas un nom de
   //     personne (« CSD Ingénieurs » → csd.ch) ; avec un mot de métier d'architecture, aussi « mot-architectes.ch ».
-  const { tous, propres, prenoms, personne, queDesPersonnes } = analyseDuNom(nom);
+  const { tous, propres, prenoms, personne, queDesPersonnes, societeAuPrenom } = analyseDuNom(nom);
+  if (societeAuPrenom) {
+    // Seulement des adresses qui portent aussi le mot du métier (« kaspar-architectes.ch », « holzbau-ruedi.ch ») : jamais le
+    // nom seul.
+    const [nomDeFamille] = [...prenoms];
+    const archi = tous.some((m) => /^archit/.test(m));
+    return versAdresses(nom, o, [tous.join(""), tous.join("-"), archi ? `${nomDeFamille}-architectes` : "", archi ? `${nomDeFamille}architectes` : ""]);
+  }
   if (propres.length === 0 || queDesPersonnes) return [];
   const mots = tous.filter((m) => !prenoms.has(m));
   const distinctifs = motsSignificatifs(nom).filter((m) => !LIAISONS.has(m) && !prenoms.has(m));
@@ -275,6 +307,11 @@ export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
     seul && architecture ? `${seul}architectes` : "",
     seul && architecture ? `${seul}-architecte` : "",
   ];
+  return versAdresses(nom, o, etiquettes);
+}
+
+/** Les étiquettes devenues adresses (.ch, puis .com), uniques, sûres, qui passent la règle du site du bureau. */
+function versAdresses(nom: string, o: OptionsSite, etiquettes: string[]): string[] {
   const vues = new Set<string>();
   const uniques = etiquettes.filter((e) => e.length >= 3 && ETIQUETTE.test(e) && !vues.has(e) && vues.add(e));
   const adresses: string[] = [];
