@@ -15,7 +15,7 @@ export type ResultatUneFiche = {
   coutUsd?: number;
   /** Tout trouvé sans IA (l'adresse du site) : aucun coût. */
   sansIA?: boolean;
-  essais?: { sitesEssayes?: string[]; site?: string | null; pagesLues?: number; siteAVerifier?: string | null; sansEssai?: "nom" | "personne"; ia?: { recherches: number; pages: number } };
+  essais?: { sitesEssayes?: string[]; site?: string | null; pagesLues?: number; siteAVerifier?: string | null; sansEssai?: "nom" | "personne" | "nom_de_personne"; ia?: { recherches: number; pages: number } };
   propositions?: number;
   /** L'étape sans IA a été faite, l'IA n'est pas partie : pourquoi. */
   iaPasPartie?: string;
@@ -44,6 +44,7 @@ export function phraseDesEssais(e: ResultatUneFiche["essais"]): string {
   if (e.site) morceaux.push(`Site lu : ${domaineDe(e.site)}, ${pages} ${s(pages, "page", "pages")}.`);
   else if (e.siteAVerifier) morceaux.push(`Site trouvé d'après le nom : ${domaineDe(e.siteAVerifier)} (${pages} ${s(pages, "page lue", "pages lues")}), sans la rue de la fiche : à vérifier.`);
   else if (e.sansEssai === "personne") morceaux.push("Aucune adresse de site devinée : ce n'est pas un bureau (une personne, ou une fiche « à classer »).");
+  else if (e.sansEssai === "nom_de_personne") morceaux.push("Le nom du bureau est celui d'une personne : aucune adresse de site n'est devinée.");
   else if (e.sansEssai === "nom") morceaux.push("Aucune adresse de site n'a pu être tirée du nom (trop court, ou fait de chiffres et de mots du métier).");
   else if (e.sitesEssayes?.length) {
     const n = e.sitesEssayes.length;

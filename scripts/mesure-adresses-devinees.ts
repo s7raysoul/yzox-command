@@ -44,6 +44,7 @@ for (const f of sites) {
   }
 }
 
+const lister = process.env.MESURE_LISTER === "1";
 let avecAdresse = 0;
 let bonsTrouves = 0;
 let avecPrenom = 0;
@@ -52,7 +53,10 @@ for (const [id, f] of fiches) {
   const a = adressesEvidentes(f.nom, { bureau: true, localites, localiteDeLaFiche: localityOf(f.adresse) });
   if (a.length) avecAdresse++;
   const b = bons.get(id);
-  if (b && a.some((u) => hote(u) === b)) bonsTrouves++;
+  if (b && a.some((u) => hote(u) === b)) {
+    bonsTrouves++;
+    if (lister) console.error(`BON\t${f.nom}\t${b}`);
+  }
   const mots = searchKey(f.nom).split(" ");
   if (a.length && mots.some((m) => PRENOMS.has(m))) {
     avecPrenom++;

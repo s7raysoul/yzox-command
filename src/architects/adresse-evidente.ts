@@ -68,7 +68,7 @@ export type ResultatSansIA = {
   /** Un site deviné, lu, mais sans la rue de la fiche (pas de preuve forte) : proposé seulement ; null sinon. */
   siteAVerifier: string | null;
   /** Rien n'a été essayé : le nom ne donne aucune adresse (« nom »), ou la fiche n'est pas un bureau (« personne »). */
-  sansEssai?: "nom" | "personne";
+  sansEssai?: "nom" | "personne" | "nom_de_personne";
 };
 
 /**
@@ -210,35 +210,60 @@ const ETIQUETTE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
  * annuaire, une commune, une localité, un mot d'un autre métier ; toujours un mot distinctif du nom) et qui ne sont pas un
  * site interdit. ADRESSES_MAX au plus. Une fiche qui n'est pas un bureau : aucune.
  */
-export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
-  if (!o.bureau) return [];
+/**
+ * Le nom d'un bureau, lu pour les adresses devinées (sixième relecture) : ses mots, les prénoms qu'il contient (un prénom de la
+ * liste ; une initiale, « F. », « Ch. », « J.-L. », ou une lettre seule ; un prénom composé dont une moitié est connue, « Jean-
+ * Louis », compte entier), les noms de personne (les voisins d'un prénom), et ses mots propres (hors métier).
+ */
+function analyseDuNom(nom: string): { tous: string[]; propres: string[]; prenoms: Set<string>; personne: Set<string>; queDesPersonnes: boolean } {
   const tous = searchKey(nom)
     .split(" ")
     .filter((m) => m && !LIAISONS.has(m));
-  // Le nom d'une personne dans le nom du bureau (cinquième relecture, variante 2 du relecteur, mesurée sans réseau) :
-  //   - les mots « propres » du nom : hors mots de métier et mots communs (« architecte », « atelier », « bureau »…) ;
-  //   - s'il n'en reste qu'un prénom connu, ou deux mots dont l'un est un prénom connu (« Kevin Exemplo Architecte »,
-  //     « Exemplo Luc architecte »), AUCUNE adresse n'est devinée (la fiche garde « Voir sur Google ») ; deux mots sans prénom
-  //     (« Haller Gut Architekten ») gardent leurs adresses ;
-  //   - un prénom connu est retiré de toutes les étiquettes, et ses voisins sont des noms de personne : aucune étiquette n'est
-  //     faite que de noms de personne ;
-  //   - une adresse d'un seul mot seulement si le nom n'a qu'un mot propre, de 3 caractères au moins, qui n'est pas un prénom
-  //     (« CSD Ingénieurs » → csd.ch) ; avec un mot de métier d'architecture, aussi « mot-architectes.ch », « motarchitectes.ch ».
-  const propres = tous.filter((m) => !motDeMetier(m) && m.length > 2);
-  if (propres.length === 0) return [];
-  if (propres.length === 1 && PRENOMS.has(propres[0])) return [];
-  if (propres.length === 2 && propres.some((m) => PRENOMS.has(m))) return [];
-  const prenoms = new Set(propres.filter((m) => PRENOMS.has(m)));
+  const prenomsDuNom = new Set<string>();
+  for (const brut of nom.split(/\s+/)) {
+    const mots = searchKey(brut).split(" ").filter(Boolean);
+    // Une initiale : « F. », « Ch. », « J.-L. », ou une majuscule écrite seule (« F Exemplo ») ; pas le « d » de « d'architecture ».
+    const initiale = /^\p{L}{1,2}\.(?:-?\p{L}{1,2}\.)*$/u.test(brut) || /^\p{Lu}$/u.test(brut);
+    const compose = brut.includes("-") && mots.length > 1 && mots.some((m) => PRENOMS.has(m)) && mots.every((m) => !motDeMetier(m));
+    if (initiale || compose) for (const m of mots) prenomsDuNom.add(m);
+  }
+  const prenoms = new Set(tous.filter((m) => PRENOMS.has(m) || prenomsDuNom.has(m)));
   const personne = new Set<string>(prenoms);
   tous.forEach((m, i) => {
     if (!prenoms.has(m)) return;
-    for (const voisin of [tous[i - 1], tous[i + 1]]) if (voisin && !motDeMetier(voisin)) personne.add(voisin);
+    for (const voisin of [tous[i - 1], tous[i + 1]]) if (voisin && !motDeMetier(voisin) && voisin.length > 2) personne.add(voisin);
   });
+  const propres = tous.filter((m) => !motDeMetier(m) && m.length > 2 && !prenoms.has(m));
+  // Le nom ne dit qu'une personne : aucun mot propre hors prénoms et noms de personne (« F. Exemplo SA », « Kevin Exemplo
+  // Architecte », « Exemplo Luc architecte »), ou un seul prénom.
+  const queDesPersonnes = prenoms.size > 0 && propres.every((m) => personne.has(m));
+  return { tous, propres, prenoms, personne, queDesPersonnes };
+}
+
+/** Le nom du bureau est-il celui d'une personne (aucune adresse n'est alors devinée) ? */
+export function nomDePersonneSeul(nom: string): boolean {
+  return analyseDuNom(nom).queDesPersonnes;
+}
+
+export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
+  if (!o.bureau) return [];
+  // Le nom d'une personne dans le nom du bureau (variante 2 du relecteur, cinquième relecture ; initiales et prénoms composés,
+  // sixième relecture) :
+  //   - les mots « propres » du nom : hors mots de métier et mots communs (« architecte », « atelier », « bureau »…) et hors
+  //     prénoms ;
+  //   - si le nom ne dit qu'une personne (des prénoms, et seulement leurs voisins comme mots propres), AUCUNE adresse n'est
+  //     devinée (la fiche garde « Voir sur Google ») ; deux mots sans prénom (« Haller Gut Architekten ») gardent leurs adresses ;
+  //   - un prénom est retiré de toutes les étiquettes, et ses voisins sont des noms de personne : aucune étiquette n'est faite
+  //     que de noms de personne ;
+  //   - une adresse d'un seul mot seulement si le nom n'a qu'un mot propre, de 3 caractères au moins, qui n'est pas un nom de
+  //     personne (« CSD Ingénieurs » → csd.ch) ; avec un mot de métier d'architecture, aussi « mot-architectes.ch ».
+  const { tous, propres, prenoms, personne, queDesPersonnes } = analyseDuNom(nom);
+  if (propres.length === 0 || queDesPersonnes) return [];
   const mots = tous.filter((m) => !prenoms.has(m));
   const distinctifs = motsSignificatifs(nom).filter((m) => !LIAISONS.has(m) && !prenoms.has(m));
   // Un mot de deux lettres au plus (« d », « l », « st ») ne fait pas d'une étiquette autre chose que le nom d'une personne.
   const queLaPersonne = (ms: string[]) => ms.length === 0 || ms.every((m) => personne.has(m) || motDeMetier(m) || m.length <= 2);
-  const seul = propres.length === 1 && propres[0].length >= 3 && !personne.has(propres[0]) ? propres[0] : "";
+  const seul = propres.length === 1 && propres[0].length >= 3 && !personne.has(propres[0]) && prenoms.size === 0 ? propres[0] : "";
   const architecture = tous.some((m) => /^archit/.test(m));
   const etiquettes = [
     queLaPersonne(mots) ? "" : mots.join(""),
@@ -428,7 +453,7 @@ export async function chercherSansIA(p: FichePrete, deps: DependancesSansIA): Pr
       }
     }
     if (!r.site && r.essayes.length > 0) r.motifs.push(code("site", "evident_rien"));
-    if (r.essayes.length === 0) r.sansEssai = bureau ? "nom" : "personne";
+    if (r.essayes.length === 0) r.sansEssai = !bureau ? "personne" : nomDePersonneSeul(p.f.name) ? "nom_de_personne" : "nom";
   }
   if (!accueil || !r.site) return r;
 

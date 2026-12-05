@@ -335,3 +335,24 @@ test("I4 variante 2 : deux mots sans prénom gardent leurs adresses ; un mot cou
   // La liste des prénoms est assez grande pour « Kevin », « Samir », « Anja ».
   for (const nom of ["Kevin Exemplo Architecte", "Samir Exemplo Architectes", "Exemplo Anja Architektur", "Bureau d'architecture Gérald Exemplo Sàrl"]) assert.deepEqual(adressesEvidentes(nom, bureau), [], nom);
 });
+
+test("C : une initiale compte comme un prénom ; un prénom composé dont une moitié est connue compte entier ; liste élargie", async () => {
+  const { nomDePersonneSeul } = await import("./adresse-evidente");
+  for (const nom of ["F. Exemplo SA", "Ch. Exemplo Sàrl", "J.-L. Exemplo architecte", "F Exemplo AG", "Th. Exemplo bureau d'architecte EPFL/SIA"]) {
+    assert.deepEqual(adressesEvidentes(nom, bureau), [], nom);
+    assert.ok(nomDePersonneSeul(nom), nom);
+  }
+  // « Jean-Louis Exemplo » : jamais « louis-exemplo.ch ».
+  assert.deepEqual(adressesEvidentes("Jean-Louis Exemplo SA", bureau), []);
+  for (const u of adressesEvidentes("Jean-Louis Exemplo Quidamex SA", bureau)) assert.ok(!/louis|jean/.test(u), u);
+  for (const p of ["Nathan", "Louis", "Léo", "Jules", "Emma", "Léa", "Chloé", "Samuel", "Grégoire", "Grégory", "Jonathan", "Jérémy", "Thibault", "Bastien", "Florent", "Patrice", "Ariane", "Joëlle", "Mia", "Sven", "Steve", "Mehdi", "Hamza", "Alex", "Tom"]) {
+    assert.deepEqual(adressesEvidentes(`${p} Exemplo Architectes`, bureau), [], p);
+  }
+  // Le « d » de « d'architecture » ou le « L » de « L'Arch » ne sont pas des initiales.
+  assert.ok(adressesEvidentes("Atelier d'architecture Quidamex Sàrl", bureau).length > 0);
+});
+
+test("D : un nom de bureau qui est celui d'une personne : la lecture gratuite le dit", async () => {
+  const { phraseDesEssais } = await import("./phrases");
+  assert.equal(phraseDesEssais({ sansEssai: "nom_de_personne" }), "Le nom du bureau est celui d'une personne : aucune adresse de site n'est devinée.");
+});

@@ -21,6 +21,8 @@ const MOTS_COMMUNS = new Set([
   "bureau", "bureaux", "studio", "associes", "associe", "partenaires", "partner", "partners", "concept", "concepts", "construction",
   "constructions", "ingenieur", "ingenieurs", "ingenieurie", "sia", "fas", "et", "de", "du", "des", "la", "le", "les", "und", "and",
   "the", "en", "pour", "dipl", "epf", "eth", "hes", "hes-so", "group", "groupe",
+  // Titres d'école et d'association (sixième relecture) : « Th. Kummer bureau d'architecte EPFL/SIA » n'est que le nom d'une personne.
+  "epfl", "epfz", "ethz", "fsu", "swb", "reg", "heig", "hevs", "hepia", "msc", "ing",
 ]);
 
 /** Les mots significatifs d'un nom : trois lettres au moins, hors mots communs et formes juridiques. */
