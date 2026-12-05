@@ -84,7 +84,7 @@ export { textePrive };
 // définitions des outils), un appel avec une recherche 34 321 (soit un résultat d'environ 13 000 jetons) ; la consigne a
 // grandi depuis (étapes obligatoires, publications de la Feuille officielle). Ce sont des mesures, pas des bornes publiées. Les appels suivants (reprise, relance) relisent
 // toute la conversation une fois de plus : la marge « entree ».
-// Coût au pire (Sonnet 5.5), voir coutAuPireComplet : 2,48 $ : (658 000 × 2 $ + 16 000 × 10 $) + 2 × (162 000 × 2 $ + 16 000 × 10 $),
+// Coût au pire (Sonnet 5.5), voir coutAuPireComplet : 2,484 $ (affichés 2,49 $) : (658 000 × 2 $ + 16 000 × 10 $) + 2 × (162 000 × 2 $ + 16 000 × 10 $),
 // divisé par 1 000 000, + 4 × 0,01 $ (dossier.test.ts). 1,64 $ avant (effort « low », consigne et résultats estimés à 10 000).
 
 /** La consigne (système et fiche), et un résultat de recherche web au plus (hypothèse : filtré par le service). */
@@ -752,7 +752,7 @@ function domaineDe(url: string): string {
   }
 }
 
-/** Un montant « 2,48 $ ». */
+/** Un montant « 1,20 $ ». */
 const usd = (n: number) => `${(Math.round(n * 100) / 100).toFixed(2).replace(".", ",")} $`;
 
 /** Une réserve affichée : arrondie au centime SUPÉRIEUR (2,484 $ → 2,49 $), pour que « il reste 2,48 $ » ne semble jamais suffire. */
@@ -763,7 +763,7 @@ export function reserveAffichee(n: number): number {
 /**
  * Ce que le plafond permet pour une recherche complète, en une phrase (fiche, avant l'appui ; message après un refus) :
  *   - plafond à 0 : « Le plafond du mois est à 0 $ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé. » ;
- *   - reste insuffisant : « Il reste 1,20 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,48 $. »
+ *   - reste insuffisant : « Il reste 1,20 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,49 $. »
  */
 export function phrasePlafondComplet({ resteUsd, plafondUsd, reserveUsd }: { resteUsd: number; plafondUsd: number; reserveUsd: number }): string {
   if (!(plafondUsd > 0)) return "le plafond du mois est à 0 $ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé.";
