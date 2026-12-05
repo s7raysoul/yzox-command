@@ -28,6 +28,16 @@ function majuscules(t: string): number {
   return t.split(/\s+/).filter((m) => /^\p{Lu}/u.test(m) && !PARTICULE.test(m)).length;
 }
 
+/** Un mot de parts ou de capital : seul un chiffre qui l'accompagne est gardé (« 100 parts », « CHF 20 000 », « 2000 Stammanteile »). */
+const MOT_DE_PARTS = /parts?\b|quot[ae]|stammanteil|anteil|chf|actions?\b|aktie|azion|capital|kapital/i;
+/** Une année ou un âge dans une fonction (« Jahrgang 1975 », « (1975) », « âgé de 51 ans ») : retiré. */
+const ANNEE_OU_AGE = /\s*(?:\(\s*(?:19|20)\d{2}\s*\)|jahrgang\s*\d{2,4}|[âa]g[ée]e?\s+de\s+\d+\s*ans|geb\.?\s*\d[\d.]*|n[ée]e?\s+en\s+\d{4})/giu;
+
+/** Un morceau utile d'une fonction : ses mots, ou des chiffres seulement avec un mot de parts ou de capital. */
+function morceauUtile(m: string): boolean {
+  return /\d/.test(m) ? MOT_DE_PARTS.test(m) : VOCABULAIRE.test(m);
+}
+
 /** Un lieu de domicile en fin de morceau, sans virgule (« associé gérant au Locle », « Gesellschafter in Bern »). */
 const DOMICILE_EN_FIN = /\s+(?:à|a|au|aux|in|im|nun in)\s+\p{Lu}.*$/u;
 
@@ -62,8 +72,8 @@ export function nomDePersonne(t: string): string {
 export function morceauxDeFonction(t: string): string {
   return t
     .split(/\s*[,;]\s*/)
-    .map((m) => sansOrigineNiDomicile(m).replace(DOMICILE_EN_FIN, "").trim())
-    .filter((m) => m && !MORCEAU_LIEU.test(m) && !NATIONALITE.test(m) && !ADRESSE.test(m) && (VOCABULAIRE.test(m) || /\d/.test(m)))
+    .map((m) => sansOrigineNiDomicile(m.replace(ANNEE_OU_AGE, "")).replace(DOMICILE_EN_FIN, "").trim())
+    .filter((m) => m && !MORCEAU_LIEU.test(m) && !NATIONALITE.test(m) && !ADRESSE.test(m) && morceauUtile(m))
     .join(", ");
 }
 
@@ -104,7 +114,7 @@ export function phraseSansLieux(phrase: string): string {
       return;
     }
     if (NATIONALITE.test(nu) || ADRESSE.test(nu)) return;
-    const utile = VOCABULAIRE.test(nu) || /\d/.test(nu);
+    const utile = morceauUtile(nu.replace(ANNEE_OU_AGE, ""));
     if (etat === "nom" && prenomPermis && PRENOM.test(nu)) {
       gardes.push(m);
       etat = "prenom";
@@ -119,4 +129,22 @@ export function phraseSansLieux(phrase: string): string {
     etat = "autre";
   });
   return gardes.join(", ");
+}
+
+/**
+ * Les noms des personnes citées par une publication de la Feuille officielle (déjà nettoyée) : le nom qui suit l'étiquette
+ * (« Associés-gérants: Exemplo, Jean ») et chaque nouveau nom (« et Essai Anne »). Sert à reconnaître ces personnes dans les
+ * textes libres de l'IA (marqueDePersonne).
+ */
+export function nomsDansLeTexte(texte: string): string[] {
+  const noms: string[] = [];
+  for (const phrase of texte.split(/(?<=[.;])\s+/)) {
+    const deux = phrase.indexOf(":");
+    if (deux < 0 || deux > 60) continue;
+    const morceaux = phrase.slice(deux + 1).split(/,\s+/).map((m) => m.trim());
+    morceaux.forEach((m, i) => {
+      if (i === 0 || NOUVEAU_NOM.test(m)) noms.push(m.replace(NOUVEAU_NOM, (x) => x.slice(-1)).replace(/[.;]$/, ""));
+    });
+  }
+  return noms.filter((n) => /\p{Lu}/u.test(n));
 }

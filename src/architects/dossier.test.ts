@@ -682,3 +682,18 @@ test("mineur 8 : « Pas trouvé », le sujet d'une ancienne ligne (avant le prem
   assert.match(html, /<span class="font-semibold">Taille du bureau : <\/span>non publiée\./);
   assert.doesNotMatch(html, /font-semibold">x{45}/);
 });
+
+test("B1 point 2 : sans personne validée, « Associés et parts » est la phrase fixe du code, selon la Feuille officielle", async () => {
+  const sansPersonnes = rapport({ registre: { ...rapport().registre, personnes: [] }, non_trouve: ["Associés et parts : Exemplo Jean, de Bulle, à Pully, sans parts"] });
+  for (const [fosc, phrase] of [
+    [FOSC_ESSAI, "Associés et parts : pas trouvés dans les publications lues."],
+    [{ ...FOSC_ESSAI, etat: "aucune" as const, capital: null, inscription: null, publications: [] }, "Associés et parts : aucune publication à la Feuille officielle depuis 2018."],
+    [{ ...FOSC_ESSAI, etat: "muette" as const, capital: null, inscription: null, publications: [] }, "Associés et parts : la Feuille officielle n'a pas répondu."],
+  ] as const) {
+    const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+    await chercherToutSurLeBureau(b.client, "a1", depsQuiNote(sansPersonnes, { feuilleOfficielle: async () => fosc }).d);
+    const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+    assert.ok(lu?.nonTrouve.includes(phrase), phrase);
+    assert.ok(!JSON.stringify(b.tables.architectes_dossiers?.[0]?.rapport).includes("Exemplo"));
+  }
+});

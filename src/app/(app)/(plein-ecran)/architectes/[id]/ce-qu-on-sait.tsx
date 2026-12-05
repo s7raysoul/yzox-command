@@ -239,6 +239,13 @@ export function CeQuOnSait({
         {essais.map((e) => (
           <p key={e}>{e}</p>
         ))}
+        {(complet?.dossier.lignesEcartees ?? 0) > 0 && (
+          <p>
+            {complet!.dossier.lignesEcartees === 1
+              ? "1 ligne de la recherche écartée : elle parlait d'une personne."
+              : `${complet!.dossier.lignesEcartees} lignes de la recherche écartées : elles parlaient d'une personne.`}
+          </p>
+        )}
         {lecture && leLecture && (
           <p className="[overflow-wrap:anywhere]">
             Site lu sans IA le {longDate(leLecture)} : {lecture}

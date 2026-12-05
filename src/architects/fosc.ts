@@ -23,7 +23,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { USER_AGENT } from "@/collectors/http";
 import { phraseSansLieux } from "./personnes-registre";
-import { textePrive } from "./texte-prive";
+import { sansOrigineNiDomicile, textePrive } from "./texte-prive";
 
 export const FOSC_API = "https://amtsblattportal.ch/api/v1/publications";
 /** Publications lues au plus (les plus récentes, plus l'inscription si elle est plus ancienne). */
@@ -98,7 +98,13 @@ export function texteFoscSansPrive(brut: string): string {
   const gardees: string[] = [];
   for (const phrase of phrases) {
     if (/^(?:But|Zweck|Scopo)\s*:/i.test(phrase)) continue;
-    const propre = phraseSansLieux(phrase).replace(/\s+([.;])$/, "$1");
+    // Une parenthèse qui dit un lieu ou une année (« Exemplo Jean (de Bulle, à Pully) », « (Pully) », « (1975) ») est retirée
+    // AVANT de couper aux virgules : sinon « (de Bulle, » resterait collé au nom.
+    const sansParentheses = phrase
+      .replace(/\s*\((?:de|d['’]|du|des|von|vom|da|di|à|a|au|aux|in)\s[^)]*\)/giu, "")
+      .replace(/\s*\(\p{Lu}[\p{L}\s.'’-]*\)/gu, "")
+      .replace(/\s*\(\s*(?:19|20)\d{2}\s*\)/g, "");
+    const propre = phraseSansLieux(sansOrigineNiDomicile(sansParentheses)).replace(/\s+([.;])$/, "$1");
     if (!propre || textePrive(propre)) continue;
     gardees.push(/[.;]$/.test(propre) ? propre : `${propre}.`);
   }

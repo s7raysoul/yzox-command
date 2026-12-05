@@ -80,23 +80,25 @@ test("B1 textes libres : l'origine et le domicile sont retirés ; l'adresse du b
   ];
   for (const [entree, sortie] of cas) assert.equal(sansOrigineNiDomicile(entree), sortie, entree);
   assert.ok(textePrive("Exemplo Jean, de Bulle, à Pully"));
-  assert.ok(textePrive("Hans Probe von Zürich in Bern"));
   assert.ok(textePrive("mit Wohnsitz in Bern"));
   assert.ok(!textePrive("Bureau de Bulle"));
+  // « de X à Y » sans virgule de registre n'est plus une marque (cinquième relecture).
+  assert.ok(!textePrive("Rénovation de la cure de Bulle à Fribourg"));
 });
 
-test("B1 dossier : taille, « Pas trouvé » et note nettoyés avant d'être gardés et affichés", async () => {
+test("B1 dossier relu : une taille, une ligne « Pas trouvé » ou une note qui parle d'une personne est écartée en entier", async () => {
   const { dossierLu } = await import("./dossier");
   const d = dossierLu({
     version: 1,
     registre: {},
     bureau: { taille: "3 personnes dont Exemplo Jean, de Bulle, à Pully", source: "https://www.exemple.invalid/" },
-    nonTrouve: ["Associés et parts : Exemplo Jean, de Bulle, à Pully, sans parts publiées"],
+    nonTrouve: ["Associés et parts : Exemplo Jean, de Bulle, à Pully, sans parts publiées", "Site : pas de page projets"],
     note: "Exemplo Jean, von Zürich in Bern, est l'associé.",
   });
-  assert.equal(d?.bureau.taille, "3 personnes dont Exemplo Jean");
-  assert.deepEqual(d?.nonTrouve, ["Associés et parts : Exemplo Jean, sans parts publiées"]);
-  for (const prive of ["Bulle", "Pully", "Zürich", "Bern"]) assert.ok(!JSON.stringify(d).includes(prive), prive);
+  assert.equal(d?.bureau.taille, null);
+  assert.deepEqual(d?.nonTrouve, ["Site : pas de page projets"]);
+  assert.equal(d?.note, null);
+  for (const prive of ["Bulle", "Pully", "Zürich", "Bern", "Exemplo"]) assert.ok(!JSON.stringify(d).includes(prive), prive);
 });
 
 test("B1 noms sans virgule et fonctions : le lieu est retiré", () => {
