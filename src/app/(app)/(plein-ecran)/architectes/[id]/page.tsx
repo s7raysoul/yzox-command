@@ -1,14 +1,16 @@
-import { FileText, Globe, Landmark, Mail, MapPin, Phone, Send, UserPlus, UserRound } from "lucide-react";
+import { ExternalLink, FileText, Globe, Landmark, Mail, MapPin, Phone, Send, UserPlus, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lieuDeLaFiche, natureLue, retourVersLaListe } from "@/architects/carnet";
+import { localityOf } from "@/architects/normalize";
+import { coutAuPireComplet, dossierLu, phrasePlafondComplet, rechercheCompleteRecente, reserveAffichee } from "@/architects/dossier";
 import { phraseDerniereRecherche } from "@/architects/phrases";
-import { phrasePlafondAZero, plafondDuMois } from "@/architects/plafond";
+import { PHRASE_ADMINISTRATEUR, phrasePlafondAZero, plafondDuMois, resteDuMois } from "@/architects/plafond";
 import { isAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lireRaison, PHRASES_PAS_DE_RECHERCHE } from "@/architects/annuaire";
-import { enqueteEnCours, mailtoSur, phraseDuJournal, phraseSansChantier, phraseSansEnqueteEnCours, provenance as provenanceDe, telSur } from "@/architects/fiche";
+import { enqueteEnCours, lienGoogle, mailtoSur, phraseDuJournal, phraseSansChantier, phraseSansEnqueteEnCours, provenance as provenanceDe, telSur } from "@/architects/fiche";
 import { REGISTRE_LIEN, REGISTRE_MENTION, REGISTRE_SOURCE_NOM, uidLisible } from "@/architects/registre";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { getCompanyMarks } from "@/brand/company-marks";
@@ -16,7 +18,7 @@ import { formatCount } from "@/estimates/numbers";
 import { Carte } from "@/kit/carte";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
-import { BoutonLien } from "@/kit/bouton";
+import { BoutonLien, boutonClass } from "@/kit/bouton";
 import { Ligne } from "@/kit/ligne";
 import { Pastille, type TonPastille } from "@/kit/pastille";
 import { requireUser } from "@/lib/auth";
@@ -34,6 +36,8 @@ import { FindButton } from "./find-button";
 import { NatureDeLaFiche } from "./nature-de-la-fiche";
 import { NePlusContacter } from "./ne-plus-contacter";
 import { NotesForm } from "./notes-form";
+import { CeQuOnSait } from "./ce-qu-on-sait";
+import { Propositions, type Proposition } from "./propositions";
 import { RechercheEnCours } from "./recherche-en-cours";
 import { EN_FILE_RECENTE_MS, SUIVI_MAX_MS } from "@/architects/suivi";
 
@@ -130,7 +134,7 @@ export default async function ArchitectPage({
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }, { data: taches }, { data: derniere }] = await Promise.all([
+  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }, { data: taches }, { data: derniere }, { data: propositionsLues }, { data: dossiersComplets }, { data: dossiersGratuits }] = await Promise.all([
     loadArchitect(id),
     supabase
       .from("projects")
@@ -158,14 +162,31 @@ export default async function ArchitectPage({
     rechercheQuiTourne(id),
     // Qui a fait la dernière recherche aboutie des coordonnées (celle qui a posé email_checked_at : matin, bouton, session de travail…) : une lecture légère, par l'index
     // de la fiche dans le registre (20261208100000).
-    supabase.from("architectes_recherches").select("declenchee_par").eq("architect_id", id).eq("etat", "solde").neq("resultat", "echec").order("cherche_le", { ascending: false }).limit(1),
+    supabase.from("architectes_recherches").select("declenchee_par, cherche_le, resultat").eq("architect_id", id).eq("etat", "solde").neq("resultat", "echec").order("cherche_le", { ascending: false }).limit(1),
+    // « Trouvé, à vérifier » (20261213100000) et qui a gardé une coordonnée : une lecture légère, par l'index de la fiche.
+    supabase.from("architectes_propositions").select("id, sorte, valeur, source_url, raison, etat, decide_par, decide_le").eq("architect_id", id).in("etat", ["a_verifier", "gardee"]).order("cree_le").limit(30),
+    // Le dernier dossier d'une recherche complète (une recherche payante y est liée) et le dernier dossier gratuit, lus à part
+    // (deux lectures légères, par l'index de la fiche) : des appuis refusés n'effacent jamais la recherche complète.
+    supabase.from("architectes_dossiers").select("rapport, cherche_le, cout_usd").eq("architect_id", id).not("recherche_id", "is", null).order("cherche_le", { ascending: false }).limit(1),
+    supabase.from("architectes_dossiers").select("rapport, cherche_le, cout_usd").eq("architect_id", id).is("recherche_id", null).order("cherche_le", { ascending: false }).limit(1),
   ]);
   if (!architect) notFound();
 
   // Ensuite, seulement si la fiche en a besoin : les noms de qui l'a ajoutée ou marquée (une lecture), le bureau d'une personne (une).
   const lignesJournal = [...(journal ?? [])].reverse();
+  const propositions = (propositionsLues ?? []).filter((p) => p.etat === "a_verifier") as (Proposition & { etat: string })[];
+  // La coordonnée de la fiche gardée par un membre (la dernière gardée de cette sorte, avec la même valeur).
+  const gardee = (sorte: "email" | "telephone", valeur: string | null) =>
+    valeur ? [...(propositionsLues ?? [])].reverse().find((p) => p.etat === "gardee" && p.sorte === sorte && p.valeur.toLowerCase() === valeur.toLowerCase()) ?? null : null;
   const qui = [
-    ...new Set([lieu?.origine === "main" ? lieu.ajoute_par : null, lieu?.ne_plus_contacter ? lieu.ne_plus_contacter_par : null, ...lignesJournal.map((l) => l.par)].filter((x): x is string => Boolean(x))),
+    ...new Set(
+      [
+        lieu?.origine === "main" ? lieu.ajoute_par : null,
+        lieu?.ne_plus_contacter ? lieu.ne_plus_contacter_par : null,
+        ...lignesJournal.map((l) => l.par),
+        ...(propositionsLues ?? []).filter((p) => p.etat === "gardee").map((p) => p.decide_par),
+      ].filter((x): x is string => Boolean(x)),
+    ),
   ];
   const [{ data: profils }, { data: bureauLu }] = await Promise.all([
     qui.length ? supabase.from("profiles").select("id, full_name").in("id", qui) : Promise.resolve({ data: [] as { id: string; full_name: string | null }[] }),
@@ -186,6 +207,14 @@ export default async function ArchitectPage({
   const ceci = nature === "personne" ? "cette personne" : nature === "bureau" ? "ce bureau" : "cette fiche";
 
   const website = siteSur(architect.website);
+  /** « gardé par Marie le 4 décembre 2026 » pour une coordonnée gardée depuis « Trouvé, à vérifier ». */
+  const parQuiGardee = (sorte: "email" | "telephone", valeur: string | null) => {
+    const g = gardee(sorte, valeur);
+    if (!g?.decide_le) return null;
+    const nom = nomDe(g.decide_par);
+    return `trouvé par la recherche, gardé${nom ? ` par ${nom}` : ""} le ${longDate(g.decide_le)}`;
+  };
+  const google = lienGoogle(architect.name, localityOf(architect.address));
   const sourceUrl = siteSur(architect.email_source_url);
   const provenance = provenanceDe(architect.email_confidence, nature);
   const projets = projects ?? [];
@@ -195,15 +224,46 @@ export default async function ArchitectPage({
   const autres = projets.filter((p) => !enqueteEnCours(p, aujourdhui));
   // L'adresse dit « echec » (la tâche n'a pas pu partir) : la phrase d'échec et le bouton se montrent toujours.
   const parQui = derniere?.[0]?.declenchee_par ?? null;
+  // La dernière recherche, quelle qu'elle soit (une lecture gratuite du jour compte aussi) : la plus récente de la date posée sur
+  // la fiche et de la dernière recherche aboutie du registre.
+  const derniereLe = [architect.email_checked_at, derniere?.[0]?.cherche_le].filter((x): x is string => Boolean(x)).sort().at(-1) ?? null;
+  // Un essai sans IA (v4.13) qui n'a pas marqué la fiche « cherchée » (l'IA n'est pas partie) : la fiche le dit, sans « Jamais cherché ».
+  const essaiSansIA =
+    !architect.email_checked_at && derniere?.[0]?.declenchee_par === "sans_ia" && derniere[0].cherche_le
+      ? `Lu sans IA ${relativeDateTime(derniere[0].cherche_le)} : ${derniere[0].resultat === "rien" ? "rien trouvé" : "une partie trouvée"}`
+      : null;
   const tache = pasDeRecherche === "echec" ? null : (taches?.[0] ?? null);
   const rechercheEnCours = tache?.id ?? null;
   // Le plafond réel, lu au chargement (pas dans l'adresse), seulement si la fiche a encore quelque chose à chercher : une
   // lecture légère de app_settings par la clé de service (fermée à l'équipe ; coordonnees_budget, elle, est une lecture
   // lourde). Il ne dit que « à 0 » ; un plafond épuisé se dit au moment de chercher (la base refuse, le bouton le dit).
-  const aChercher = !lieu?.ne_plus_contacter && !(architect.email && architect.phone);
+  // La recherche complète part même quand l'e-mail et le téléphone sont connus : le plafond se lit pour toute fiche non marquée.
+  const aChercher = !lieu?.ne_plus_contacter;
   const plafond = aChercher && !rechercheEnCours ? await plafondDuMois(createAdminClient()) : null;
+  // Les derniers dossiers : la dernière recherche complète, et la dernière lecture gratuite plus récente qu'elle.
+  const lu = (x: { rapport: unknown; cherche_le: string; cout_usd: number } | undefined) => {
+    // Relu par les mêmes règles qu'à l'écriture, avec le nom de la fiche (les adresses essayées d'un ancien dossier sont revues).
+    const dossier = x ? dossierLu(x.rapport, { nomDuBureau: architect.name }) : null;
+    return x && dossier ? { dossier, le: x.cherche_le, coutUsd: Number(x.cout_usd) } : null;
+  };
+  const dossierComplet = lu(dossiersComplets?.[0]);
+  const dernierGratuit = lu(dossiersGratuits?.[0]);
+  // La lecture gratuite n'est montrée que si elle est plus récente que la recherche complète.
+  const dossierGratuit = dernierGratuit && (!dossierComplet || dernierGratuit.le > dossierComplet.le) ? dernierGratuit : null;
+  const pireComplet = coutAuPireComplet();
   const plafondAZero = plafond !== null && plafond <= 0;
-  const admin = plafondAZero ? await isAdmin(supabase, (await requireUser()).user.id) : false;
+  // Ce qui reste du plafond ce mois (une lecture légère de plus, seulement pour un bureau avec un plafond réglé) : c'est lui, pas
+  // le plafond réglé, qui dit si une recherche complète peut partir.
+  const reste = nature === "bureau" && plafond !== null && plafond > 0 ? await resteDuMois(createAdminClient(), plafond) : null;
+  const plafondCourt = reste !== null && reste < pireComplet;
+  const phrasePlafond = plafondCourt ? phrasePlafondComplet({ resteUsd: reste, plafondUsd: plafond ?? 0, reserveUsd: pireComplet }) : null;
+  const complementManquant =
+    nature !== "bureau" || plafond === null ? null : plafondAZero ? "le plafond du mois est à 0 $." : phrasePlafond;
+  // Seul un administrateur règle le plafond : le lien « Régler le plafond » n'est montré qu'à lui (un membre arriverait sur un
+  // formulaire grisé) ; les autres lisent « Un administrateur peut régler le plafond dans les Réglages. ».
+  // Lu dès que le bouton de recherche est montré (une lecture légère du profil, par sa clé) : un refus au clic (« plafond
+  // atteint » entre-temps) garde aussi le lien « Régler le plafond » pour un administrateur.
+  const admin = !lieu?.ne_plus_contacter && !rechercheEnCours ? await isAdmin(supabase, (await requireUser()).user.id) : false;
   const reglerLePlafond = `/parametres?retour=${encodeURIComponent(`/architectes/${id}`)}#coordonnees`;
   // Les codes du plafond dans l'adresse ne servent plus : c'est le plafond réel qui parle.
   const raisonAffichee = pasDeRecherche && !PHRASES_PAS_DE_RECHERCHE[pasDeRecherche].reglages ? pasDeRecherche : null;
@@ -263,12 +323,14 @@ export default async function ArchitectPage({
             <Avis ton="attention" annonce={false}>
               {phrasePlafondAZero(admin)}
             </Avis>
-            <BoutonLien href={reglerLePlafond} large className="sm:w-auto sm:self-start">
-              Régler le plafond
-            </BoutonLien>
+            {admin && (
+              <BoutonLien href={reglerLePlafond} large className="sm:w-auto sm:self-start">
+                Régler le plafond
+              </BoutonLien>
+            )}
           </div>
         )}
-        <Carte titre="Pour le joindre">
+        <Carte titre={`Ce qu'on sait de ${ceci}`}>
           {architect.email ? (
             <Ligne
               // Marquée « ne plus contacter » : l'adresse se lit, mais ne s'ouvre plus d'un appui.
@@ -276,17 +338,25 @@ export default async function ArchitectPage({
               href={marque || !mailto ? undefined : mailto}
               pastille={<Mail />}
               titre={architect.email}
-              sousTitre={marque ? "E-mail : ne plus contacter" : provenance ? `E-mail ${provenance}` : "E-mail"}
+              // Gardée par un membre : la mention se lit en entier (qui, quand).
+              sousTitreEntier={Boolean(parQuiGardee("email", architect.email))}
+              sousTitre={marque ? "E-mail : ne plus contacter" : parQuiGardee("email", architect.email) ? `E-mail ${parQuiGardee("email", architect.email)}` : provenance ? `E-mail ${provenance}` : "E-mail"}
             />
           ) : (
-            <Ligne pastille={<Mail />} titre="E-mail pas connu" sousTitre={architect.email_checked_at ? phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui) : "Jamais cherché"} />
+            <Ligne
+              pastille={<Mail />}
+              titre="E-mail pas connu"
+              sousTitreEntier
+              sousTitre={architect.email_checked_at ? phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui) : (essaiSansIA ?? "Jamais cherché")}
+            />
           )}
           {architect.phone && (
             <Ligne
               href={marque || !tel ? undefined : tel}
               pastille={<Phone />}
               titre={architect.phone}
-              sousTitre={marque ? "Téléphone : ne plus contacter" : provenanceTel ? `Téléphone ${provenanceTel}` : "Téléphone"}
+              sousTitreEntier={Boolean(parQuiGardee("telephone", architect.phone))}
+              sousTitre={marque ? "Téléphone : ne plus contacter" : parQuiGardee("telephone", architect.phone) ? `Téléphone ${parQuiGardee("telephone", architect.phone)}` : provenanceTel ? `Téléphone ${provenanceTel}` : "Téléphone"}
             />
           )}
           {website && (
@@ -306,15 +376,51 @@ export default async function ArchitectPage({
               Voir la page d&apos;où vient l&apos;e-mail
             </a>
           )}
+          {nature !== "bureau" && (
+            <p className="border-t border-filet px-[18px] py-3 text-second text-encre-2">
+              {nature === "personne" ? "Ce n'est pas un bureau" : "Cette fiche n'est pas classée comme un bureau"} : seules ses coordonnées professionnelles sont cherchées (ni site
+              du bureau, ni registre du commerce).
+            </p>
+          )}
+          {nature === "bureau" && (dossierComplet || dossierGratuit) && (
+            <CeQuOnSait complet={dossierComplet} gratuit={dossierGratuit} masquerPersonnes={Boolean(marque)} complementManquant={complementManquant} />
+          )}
+          {!marque && !rechercheEnCours && plafondCourt && (
+            <div className="space-y-2 border-t border-filet px-[18px] py-3">
+              <p className="text-second text-encre-2">
+                {phrasePlafond ? phrasePlafond.charAt(0).toUpperCase() + phrasePlafond.slice(1) : null} Seule la lecture gratuite du site et du registre se fera.
+              </p>
+              {admin ? (
+                <BoutonLien href={reglerLePlafond} variante="secondaire" taille="compacte">
+                  Régler le plafond
+                </BoutonLien>
+              ) : (
+                <p className="text-second text-encre-2">{PHRASE_ADMINISTRATEUR}</p>
+              )}
+            </div>
+          )}
           <div className="flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start">
-            {/* Marquée : ses coordonnées ne se cherchent plus. */}
-            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} />}
+            {/* Marquée : ses coordonnées ne se cherchent plus. Le seul bouton de recherche : « Tout chercher » (v4.13). */}
+            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} ceci={ceci} dejaCherche={Boolean(dossierComplet)} completRecente={rechercheCompleteRecente(dossierComplet?.le)} reserve={reserveAffichee(pireComplet)} pasUnBureau={nature !== "bureau"} plafond={plafondAZero ? "zero" : plafondCourt ? "court" : "ok"} reglerLePlafond={admin ? reglerLePlafond : null} />}
             <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
+            {/* Chercher soi-même : une recherche Google ouverte dans votre navigateur (l'application n'interroge pas Google). */}
+            {!marque && (
+              <a href={google} target="_blank" rel="noreferrer" className={boutonClass({ variante: "secondaire", taille: "compacte" })}>
+                <ExternalLink aria-hidden />
+                Voir sur Google
+              </a>
+            )}
           </div>
-          {architect.email && architect.email_checked_at && (
-            <p className="px-[18px] pb-2 text-second text-encre-2">{phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui, "Dernière recherche de l’e-mail")}.</p>
+          {architect.email && derniereLe && (
+            <p className="px-[18px] pb-2 text-second text-encre-2">{phraseDerniereRecherche(relativeDateTime(derniereLe), parQui, "Dernière recherche de l’e-mail")}.</p>
           )}
         </Carte>
+
+        {!marque && propositions.length > 0 && (
+          <Carte titre="Trouvé, à vérifier" compteur={propositions.length}>
+            <Propositions propositions={propositions.map(({ id: pid, sorte, valeur, source_url, raison }) => ({ id: pid, sorte, valeur, source_url, raison }))} />
+          </Carte>
+        )}
 
         {nature === "bureau" && (
           <Carte titre="Personnes de ce bureau" compteur={personnes.length || undefined}>

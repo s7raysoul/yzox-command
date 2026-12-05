@@ -21,6 +21,7 @@ export function BoutonTache({
   large = false,
   suiviBorne = false,
   className,
+  lienPlafond,
 }: {
   start: () => Promise<JobStart>;
   label: string;
@@ -38,6 +39,11 @@ export function BoutonTache({
   /** Le suivi s'espace et s'arrête toujours (la recherche des coordonnées relancée d'une fiche) ; sinon, comme avant. */
   suiviBorne?: boolean;
   className?: string;
+  /**
+   * Sous un résultat qui parle du plafond : le lien « Régler le plafond » (administrateur), ou null (un membre : la phrase « Un
+   * administrateur peut régler le plafond dans les Réglages. ») ; rien si le bouton ne concerne pas le plafond (non donné).
+   */
+  lienPlafond?: string | null;
 }) {
   const { run, running, message, error } = useJob(undefined, { borne: suiviBorne });
   const note = running ? aide : (error ?? message);
@@ -51,6 +57,15 @@ export function BoutonTache({
       <p role={!running && error ? "alert" : "status"} className={cn("px-1 text-second", !note && "sr-only", running ? "text-encre-2" : error ? "font-semibold text-erreur" : "font-semibold text-action-texte")}>
         {note}
       </p>
+      {!running && message && /plafond/i.test(message) && lienPlafond !== undefined && (
+        lienPlafond ? (
+          <a href={lienPlafond} className="px-1 text-second font-bold text-action-texte underline">
+            Régler le plafond
+          </a>
+        ) : (
+          <p className="px-1 text-second text-encre-2">Un administrateur peut régler le plafond dans les Réglages.</p>
+        )
+      )}
     </div>
   );
 }

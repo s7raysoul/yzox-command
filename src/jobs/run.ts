@@ -51,6 +51,8 @@ type Payload = {
   auto?: boolean;
   sources?: SourceCode[];
   architectId?: string;
+  /** « architects » d'une fiche : la recherche complète (« Tout chercher sur ce bureau », v4.13) plutôt que la légère. */
+  complet?: boolean;
   quoteId?: string;
   /** « quote » : plans joints à un devis existant (ses postes restent, les nouveaux s'ajoutent). */
   ajout?: boolean;

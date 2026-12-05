@@ -3,10 +3,16 @@
 // plafond. Chaque fichier .jsonl : une ligne par fiche, {"fiche_id", "rapport" (le schéma de report_contact), et facultatifs
 // "recherches_web", "pages_ouvertes"} (TOUT.jsonl, le fichier rassemblé, ne les a pas : lu tel quel).
 //
-// Usage : pnpm coordonnees:session <fichiers.jsonl…> [--a-blanc] [--refaire] [--attendu <hôte de la base>]
+// Usage : pnpm coordonnees:session <fichiers.jsonl…> [--a-blanc] [--refaire] [--propositions] [--attendu <hôte de la base>]
 //   --a-blanc  toutes les vérifications, lecture des pages comprise, sans réserver ni rien écrire ; le même tableau ;
 //   --refaire  refait aussi les fiches qui ont déjà une ligne « session » au registre, et celles cherchées il y a moins de
 //              90 jours (sinon : reprise, elles sont passées) ;
+//   --propositions (v4.13) : repasse des rapports DÉJÀ appliqués pour créer seulement les propositions (« Trouvé, à
+//              vérifier ») des coordonnées refusées pour un doute : rien n'est écrit sur les fiches, aucune ligne au registre,
+//              la date de 90 jours n'est pas regardée ; repassé, il ne crée rien de plus. Avec --a-blanc : le compte seulement.
+//              Reprise après une coupure : chaque fiche faite est notée au fil de l'eau dans un journal à côté du premier fichier
+//              (propositions-journal.txt, ou propositions-journal-a-blanc.txt) ; relancé, le passage saute les fiches du journal
+//              (effacer le journal pour tout refaire) ;
 //   --attendu  garde-fou contre une erreur de cible : le script refuse de tourner si l'hôte de la base n'est pas exactement
 //              celui-ci (« <projet>.supabase.co »). Obligatoire pour toute base qui n'est pas la base locale.
 // Fichier d'environnement : .env.local par défaut (package.json) ; pour une autre base :
@@ -16,25 +22,26 @@
 // du premier fichier d'entrée (hors du dépôt) : par fiche, l'e-mail et le téléphone gardés ou refusés avec leur motif, le
 // site vérifié ou non ; puis le total. Aucun nom, aucune coordonnée n'y est écrite ni imprimée : l'identifiant de la fiche et
 // les verdicts seulement.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { sleep } from "@/collectors/http";
 import { DELAI_PAGE_MS, lirePageParDefaut, SoldeError } from "@/architects/coordonnees";
-import { appliquerRapportSession, cibleAcceptee, fichesDejaTraitees, lireLigne, type LigneSession, type ResultatSession, type Verdict } from "@/architects/session";
+import { appliquerRapportSession, cibleAcceptee, fichesDejaTraitees, lireLigne, proposerDepuisLeRapport, type LigneSession, type ResultatSession, type Verdict } from "@/architects/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enTacheDeFond } from "@/lib/supabase/base-occupee-reprise";
 
 /** La pause entre deux lectures de pages du même site. */
 const PAUSE_MEME_SITE_MS = 2_000;
 
-type Options = { fichiers: string[]; aBlanc: boolean; refaire: boolean; attendu: string | null };
+type Options = { fichiers: string[]; aBlanc: boolean; refaire: boolean; propositions: boolean; attendu: string | null };
 
 function lireOptions(args: string[]): Options {
-  const o: Options = { fichiers: [], aBlanc: false, refaire: false, attendu: null };
+  const o: Options = { fichiers: [], aBlanc: false, refaire: false, propositions: false, attendu: null };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--a-blanc") o.aBlanc = true;
     else if (a === "--refaire") o.refaire = true;
+    else if (a === "--propositions") o.propositions = true;
     else if (a === "--attendu") {
       o.attendu = args[++i] ?? "";
       if (!o.attendu) throw new Error("--attendu : donnez l'hôte de la base (<projet>.supabase.co).");
@@ -42,6 +49,7 @@ function lireOptions(args: string[]): Options {
     else o.fichiers.push(a);
   }
   if (o.fichiers.length === 0) throw new Error("Donnez au moins un fichier .jsonl.");
+  if (o.propositions && o.refaire) throw new Error("--propositions ne se combine pas avec --refaire.");
   return o;
 }
 
@@ -107,6 +115,7 @@ async function main() {
       entrees.push("ligne" in l ? { fichier: basename(f), n: i + 1, ligne: l.ligne } : { fichier: basename(f), n: i + 1, erreur: l.erreur, ficheId: l.ficheId });
     });
   }
+  if (o.propositions) return passagePropositions(o, entrees, admin, url);
   const ids = [...new Set(entrees.flatMap((e) => (e.ligne ? [e.ligne.ficheId] : [])))];
   const dejaFaites = o.refaire ? new Set<string>() : await fichesDejaTraitees(admin, ids);
 
@@ -220,6 +229,92 @@ async function main() {
   ];
   for (const l of lignesTotal) appendFileSync(sortie, `# ${l}\n`);
   console.log(lignesTotal.join("\n"));
+  console.log(`\nTableau écrit : ${sortie}`);
+}
+
+/**
+ * Le passage --propositions : pour chaque fiche, les mêmes vérifications, puis seulement les propositions (proposerDepuisLeRapport).
+ * Un tableau à côté du premier fichier : par fiche, les propositions par sorte et raison ; puis le total, par raison.
+ */
+async function passagePropositions(
+  o: Options,
+  entrees: { fichier: string; n: number; ligne?: LigneSession; erreur?: string; ficheId?: string }[],
+  admin: ReturnType<typeof createAdminClient>,
+  url: string,
+) {
+  const horodatage = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const sortie = join(dirname(resolve(o.fichiers[0])), `propositions-${horodatage}${o.aBlanc ? "-a-blanc" : ""}.tsv`);
+  const colonnes = ["fichier", "ligne", "fiche_id", "etat", "propositions", "creees", "passeraient", "remarque"];
+  writeFileSync(sortie, colonnes.join("\t") + "\n");
+  const ecrire = (c: Record<string, string | number>) => appendFileSync(sortie, colonnes.map((k) => propre(String(c[k] ?? ""))).join("\t") + "\n");
+  console.log(`${entrees.length} lignes ; ${o.aBlanc ? "À BLANC : aucune proposition ne sera créée" : "les propositions seront créées (rien n'est écrit sur les fiches)"}.`);
+  console.log(`Base : ${new URL(url).host}. Tableau : ${sortie}`);
+  const poli = lecteurPoli();
+  let pagesLues = 0;
+  const lire = (url: string) => {
+    pagesLues++;
+    return poli(url);
+  };
+  // Le journal de reprise : les fiches déjà faites (une par ligne), écrit au fil de l'eau.
+  const journal = join(dirname(resolve(o.fichiers[0])), `propositions-journal${o.aBlanc ? "-a-blanc" : ""}.txt`);
+  const faites = new Set(existsSync(journal) ? readFileSync(journal, "utf8").split(/\r?\n/).filter(Boolean) : []);
+  if (faites.size > 0) console.log(`Reprise : ${faites.size} fiche(s) déjà faites d'après ${journal}, sautées.`);
+  let reprises = 0;
+  const parRaison = new Map<string, number>();
+  const raisons = new Map<string, number>();
+  const compter = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  const t = { fiches: 0, sautees: 0, illisibles: 0, avec: 0, propositions: 0, creees: 0, passeraient: 0, echecs: 0 };
+  const vues = new Set<string>();
+  for (const [i, e] of entrees.entries()) {
+    const base = { fichier: e.fichier, ligne: e.n, fiche_id: e.ligne?.ficheId ?? e.ficheId ?? "" };
+    if (!e.ligne) {
+      t.illisibles++;
+      ecrire({ ...base, etat: "ligne refusée", remarque: e.erreur ?? "" });
+      continue;
+    }
+    if (vues.has(e.ligne.ficheId)) continue;
+    vues.add(e.ligne.ficheId);
+    if (faites.has(e.ligne.ficheId)) {
+      reprises++;
+      continue;
+    }
+    try {
+      const r = await proposerDepuisLeRapport(admin, e.ligne, { aBlanc: o.aBlanc, deps: { lirePage: lire } });
+      if (r.skipped) {
+        t.sautees++;
+        compter(raisons, r.skipped);
+        ecrire({ ...base, etat: "passée", remarque: r.skipped });
+        appendFileSync(journal, `${e.ligne.ficheId}\n`);
+        continue;
+      }
+      t.fiches++;
+      if (r.propositions.length) t.avec++;
+      t.propositions += r.propositions.length;
+      t.creees += r.creees;
+      t.passeraient += r.passeraient.length;
+      for (const x of r.propositions) compter(parRaison, `${x.sorte}:${x.motif}`);
+      ecrire({ ...base, etat: o.aBlanc ? "vérifiée (à blanc)" : "traitée", propositions: r.propositions.map((x) => `${x.sorte}:${x.motif}`).join(", "), creees: r.creees, passeraient: r.passeraient.join(", ") });
+      appendFileSync(journal, `${e.ligne.ficheId}\n`);
+    } catch (err) {
+      t.echecs++;
+      ecrire({ ...base, etat: "échec", remarque: (err as Error).message });
+    }
+    if ((i + 1) % 25 === 0) console.log(`  ${i + 1}/${entrees.length}…`);
+  }
+  const lignes = [
+    "",
+    `Total des propositions${o.aBlanc ? " (à blanc : rien n'a été créé)" : ""}`,
+    `  fiches vérifiées : ${t.fiches} ; passées : ${t.sautees} ; déjà faites (reprise) : ${reprises} ; lignes illisibles : ${t.illisibles} ; échecs : ${t.echecs}`,
+    `  pages lues : ${pagesLues} (${(pagesLues / Math.max(1, t.fiches)).toFixed(1)} par fiche vérifiée)`,
+    ...[...raisons].map(([k, n]) => `    ${n} × ${k}`),
+    `  fiches avec au moins une proposition : ${t.avec}`,
+    `  propositions : ${t.propositions}${o.aBlanc ? "" : ` ; créées : ${t.creees} (les autres existaient déjà)`}`,
+    `  coordonnées qui passeraient la vérification aujourd'hui (non écrites ici) : ${t.passeraient}`,
+    "  par raison :",
+    ...[...parRaison].sort((a, b) => b[1] - a[1]).map(([k, n]) => `    ${n} × ${k}`),
+  ];
+  for (const l of lignes) appendFileSync(sortie, `# ${l}\n`);
+  console.log(lignes.join("\n"));
   console.log(`\nTableau écrit : ${sortie}`);
 }
 

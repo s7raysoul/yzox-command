@@ -390,3 +390,27 @@ export function phraseRegistreMuet(raison: "delai" | "reseau" | "reponse"): stri
   if (raison === "reseau") return "Le registre du commerce ne répond pas pour l'instant. Réessayez dans un moment.";
   return "Le registre du commerce a répondu d'une façon illisible. Réessayez dans un moment.";
 }
+
+/**
+ * Le but de l'entreprise (schema:description du registre ouvert), par son numéro IDE (v4.13, recherche complète d'un bureau) :
+ * lu par le code, gratuitement. Le registre ouvert ne publie ni capital, ni personnes, ni date d'inscription (vérifié le
+ * 4.12.2026 : ses seules propriétés sont la raison sociale, la forme, l'adresse, le siège, le but et les identifiants IDE,
+ * CH-ID et EHRA-ID). null : pas de but, ou registre muet.
+ */
+export function requeteButParUid(uid: string): string {
+  if (!UID_RE.test(uid)) throw new Error("Numéro IDE refusé pour le registre.");
+  return `PREFIX schema: <http://schema.org/>
+PREFIX admin: <https://schema.ld.admin.ch/>
+SELECT ?but WHERE { GRAPH <${REGISTRE_GRAPHE}> {
+  ?idn schema:value "${uid}" ; schema:name "CompanyUID" .
+  ?e schema:identifier ?idn ; a admin:ZefixOrganisation ; schema:description ?but .
+} } LIMIT 2`;
+}
+
+export async function butParUid(uid: string, deps: Dependances = {}): Promise<string | null> {
+  if (!UID_RE.test(uid)) return null;
+  const r = await interroger(requeteButParUid(uid), DELAI_ROMANDIE_MS, deps);
+  if (!r.ok) return null;
+  const l = (r.json as { results?: { bindings?: { but?: { value?: unknown } }[] } } | null)?.results?.bindings?.[0];
+  return texte(l?.but, 1500);
+}

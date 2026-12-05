@@ -36,7 +36,8 @@ export type JobStart = { jobId?: string; error?: string };
 export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string; sautee?: boolean };
 
 // Tâches qui appellent l'IA : refusées sans sa clé (IA_PAS_BRANCHEE). La collecte et le récapitulatif s'en passent.
-const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate", "quote", "contact"];
+// « architects » n'exige pas la clé : l'étape sans IA (gratuite) se fait sans elle ; l'IA ne part que si elle est branchée (v4.13).
+const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "estimate", "quote", "contact"];
 
 async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Promise<JobStart> {
   const { supabase, user } = await requireUser();
@@ -88,6 +89,17 @@ export async function startArchitectSearch(architectId: string) {
   const { supabase, user } = await requireUser();
   if (!(await refusHorsEquipe(supabase, user.id))) await fermerLesRecherchesEnFile(createAdminClient(), architectId);
   return start("architects", { architectId });
+}
+
+/**
+ * « Tout chercher sur ce bureau » (v4.13) : l'étape sans IA, le registre du commerce lu par le code, puis la recherche complète
+ * par l'IA (coordonnées, registre, bureau, réalisations), sous le plafond. Le seul bouton de recherche de la fiche.
+ */
+export async function startToutChercher(architectId: string) {
+  if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
+  const { supabase, user } = await requireUser();
+  if (!(await refusHorsEquipe(supabase, user.id))) await fermerLesRecherchesEnFile(createAdminClient(), architectId);
+  return start("architects", { architectId, complet: true });
 }
 
 // Envoi immédiat d'un récapitulatif sur les dernières 24 heures, avec les réglages enregistrés (administrateurs).

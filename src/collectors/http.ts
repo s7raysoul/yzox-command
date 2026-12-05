@@ -102,7 +102,11 @@ export async function fetchJson<T>(url: string): Promise<T> {
  * Page dont l'adresse vient d'une source non fiable (réponse d'un modèle) : chaque redirection est suivie à la main
  * et doit être acceptée par `allow`, et la lecture s'arrête à `maxBytes`. Pas de nouvelle tentative.
  */
-export async function fetchCheckedText(url: string, allow: (url: URL) => Promise<boolean>, maxBytes = 2_000_000) {
+/**
+ * Comme fetchCheckedText, et rend aussi l'adresse finale (après les redirections, chacune contrôlée par allow) : la recherche
+ * des coordonnées juge le site sur l'adresse où la page a vraiment été lue.
+ */
+export async function fetchCheckedPage(url: string, allow: (url: URL) => Promise<boolean>, maxBytes = 2_000_000): Promise<{ text: string; url: string }> {
   let current = new URL(url);
   for (let hop = 0; hop <= 3; hop++) {
     if (!(await allow(current))) throw new Error(`Adresse refusée : ${current.host}`);
@@ -128,9 +132,13 @@ export async function fetchCheckedText(url: string, allow: (url: URL) => Promise
       size += value.length;
     }
     await reader?.cancel().catch(() => {});
-    return new TextDecoder().decode(Buffer.concat(chunks));
+    return { text: new TextDecoder().decode(Buffer.concat(chunks)), url: current.href };
   }
   throw new Error("Trop de redirections.");
+}
+
+export async function fetchCheckedText(url: string, allow: (url: URL) => Promise<boolean>, maxBytes = 2_000_000) {
+  return (await fetchCheckedPage(url, allow, maxBytes)).text;
 }
 
 export function sleep(ms: number) {

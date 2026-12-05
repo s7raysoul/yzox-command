@@ -43,6 +43,8 @@ export function provenance(confiance: string | null | undefined, nature: Nature 
       return "trouvé, à vérifier";
     case "manuel":
       return "saisi à la main";
+    case "gardee":
+      return "trouvé par la recherche, gardé par l'équipe";
     default:
       return null;
   }
@@ -134,4 +136,13 @@ export function phraseSansChantier(canton: string | null, ceci: string): string 
     return "Pour un bureau de Vaud ou de Genève, l'application ne peut pas encore montrer ses mises à l'enquête : les avis de ces cantons ne donnent pas le nom de l'architecte.";
   }
   return `Pas encore de chantier relié. Les avis de Fribourg et de Neuchâtel qui citent ${ceci} s'ajoutent ici à chaque collecte ; ceux de Vaud et de Genève ne donnent pas le nom de l'architecte.`;
+}
+
+/**
+ * « Voir sur Google » (v4.13) : une recherche Google du nom de la fiche et de sa localité, ouverte dans le navigateur de
+ * l'utilisateur. L'application n'interroge jamais Google elle-même (ses conditions l'interdisent) : c'est un simple lien.
+ */
+export function lienGoogle(nom: string, localite: string | null | undefined): string {
+  const q = [`"${nom.replace(/"/g, "").trim()}"`, (localite ?? "").replace(/"/g, "").trim()].filter((x) => x && x !== '""').join(" ");
+  return `https://www.google.com/search?q=${encodeURIComponent(q)}`;
 }

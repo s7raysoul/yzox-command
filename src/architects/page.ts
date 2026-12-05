@@ -9,6 +9,7 @@
 // ce n'est pas le site du bureau (la règle de proximité s'applique alors, et la confiance est au plus « moyenne »).
 
 import { localityOf, searchKey } from "./normalize";
+import { PRENOMS_COURANTS } from "./prenoms";
 import { telephoneSuisse } from "./telephone";
 
 /** Distance au plus, en caractères du texte de la page, entre la fin du nom de la fiche et la coordonnée qui le suit. */
@@ -20,6 +21,8 @@ const MOTS_COMMUNS = new Set([
   "bureau", "bureaux", "studio", "associes", "associe", "partenaires", "partner", "partners", "concept", "concepts", "construction",
   "constructions", "ingenieur", "ingenieurs", "ingenieurie", "sia", "fas", "et", "de", "du", "des", "la", "le", "les", "und", "and",
   "the", "en", "pour", "dipl", "epf", "eth", "hes", "hes-so", "group", "groupe",
+  // Titres d'école et d'association (sixième relecture) : « Th. Kummer bureau d'architecte EPFL/SIA » n'est que le nom d'une personne.
+  "epfl", "epfz", "ethz", "fsu", "swb", "reg", "heig", "hevs", "hepia", "msc", "ing",
 ]);
 
 /** Les mots significatifs d'un nom : trois lettres au moins, hors mots communs et formes juridiques. */
@@ -249,13 +252,15 @@ const NON_DISTINCTIFS = new Set([
 ]);
 
 /** Prénoms fréquents (relevés dans les noms réels du carnet, et les plus courants de Suisse romande) : jamais distinctifs. */
-const PRENOMS = new Set([
+export const PRENOMS = new Set([
   "jean", "pierre", "marc", "daniel", "laurent", "michel", "francois", "julien", "pascal", "fabrice", "peter", "michael", "christian",
   "philippe", "nicolas", "olivier", "patrick", "alain", "andre", "eric", "david", "thomas", "stephane", "christophe", "frederic",
   "yves", "luc", "paul", "jacques", "claude", "bernard", "denis", "gerard", "sylvain", "vincent", "sebastien", "alexandre", "antoine",
   "martin", "simon", "lucas", "hans", "urs", "beat", "markus", "stefan", "andreas", "marie", "anne", "sophie", "catherine",
   "isabelle", "nathalie", "sandrine", "valerie", "christine", "claire", "julie", "laura", "sarah", "emilie", "camille", "mathilde",
   "jeanne", "pauline", "chantal", "monique", "francoise", "brigitte", "maria", "anna", "eva", "sandra", "monika",
+  // Plus les prénoms courants de Suisse et des communautés les plus nombreuses (prenoms.ts, cinquième relecture).
+  ...PRENOMS_COURANTS,
 ]);
 
 /** Une localité suisse connue (forme à plat) : reconnue par la table des localités, ou par cette courte liste de secours. */
@@ -320,6 +325,27 @@ const AUTRES_METIERS = new Set([
   "chantier", "materiaux", "bois", "piscine", "piscines",
 ]);
 
+/** Une forme de société écrite dans un nom (« SA », « AG », « Sàrl », « GmbH », « Sagl », « SNC »). */
+export const FORME_DE_SOCIETE = /(?<![\p{L}])(?:SA|AG|S\.A\.|S[àa]rl|S\.?[àa]\.?\s?r\.?l\.?|GmbH|Sagl|SNC)(?![\p{L}])/u;
+
+/**
+ * Le nom d'une société dont le seul mot propre (hors métier) est un nom de famille qui est aussi un prénom, avec un mot du
+ * métier ET une forme de société (« Kaspar architectes EPFZ SA », « Holzbau Rüedi AG ») : ce mot ; sinon null. Pas avec une
+ * initiale (« F. Kaspar SA » reste le nom d'une personne).
+ */
+export function societeAuPrenom(nom: string): string | null {
+  if (!FORME_DE_SOCIETE.test(nom) || /(?:^|\s)\p{L}{1,2}\.(?:\s|-|$)/u.test(nom)) return null;
+  const mots = searchKey(nom).split(" ").filter((m) => m && m.length > 2);
+  const propres = mots.filter((m) => !motDeMetier(m));
+  return propres.length === 1 && PRENOMS.has(propres[0]) && mots.some((m) => motDeMetier(m)) ? propres[0] : null;
+}
+
+/** Un mot de métier ou un mot commun d'un nom de bureau (« architecte », « atelier », « bureau », « design »…) ; un prénom n'en est jamais un (« Pierre »). */
+export function motDeMetier(m: string): boolean {
+  return (NON_DISTINCTIFS.has(m) || AUTRES_METIERS.has(m)) && !PRENOMS.has(m);
+}
+
+
 /** L'hôte d'une adresse, sans « www. » ; null si illisible. */
 function hote(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -365,21 +391,41 @@ export type OptionsSite = {
  * Dans le doute : non. Reconnu, ce n'est encore qu'une condition de la confiance « haute » (voir coordonneeVerifiee : la
  * localité ou le numéro postal de la fiche doit être sur la page).
  */
+/** Un nom de domaine qui est une localité (forme à plat), d'après la table, la liste de secours ou la localité de la fiche. */
+function localiteDe(o: OptionsSite) {
+  return (m: string) =>
+    (o.localites?.has(m) ?? false) || LOCALITES_DE_SECOURS.includes(m) || (o.localiteDeLaFiche ? formesDeLocalite(o.localiteDeLaFiche).includes(m) : false);
+}
+
+/**
+ * La règle 1 de estLeSiteDuBureau : une adresse qui n'est JAMAIS le site d'un bureau (annuaire, réseau, journal, immobilier,
+ * sous-domaine d'hébergeur, Confédération ou canton, commune, localité, domaine national étranger pour une fiche en Suisse).
+ * Une adresse illisible : vrai.
+ */
+export function jamaisLeSite(url: string | null | undefined, o: OptionsSite): boolean {
+  const h = hote(url);
+  if (!h) return true;
+  const etiquettes = h.split(".");
+  const suffixe = etiquettes[etiquettes.length - 1] ?? "";
+  const principal = etiquettes.length >= 2 ? etiquettes[etiquettes.length - 2] : "";
+  const estLocalite = localiteDe(o);
+  if (JAMAIS_LE_SITE.some((d) => sous(h, d)) || HEBERGEURS.some((d) => sous(h, d))) return true;
+  if (sous(h, "admin.ch") || CANTONS.some((c) => sous(h, `${c}.ch`))) return true;
+  if (etiquettes.slice(0, -1).flatMap((e) => e.split("-")).some((m) => ["ville", "commune", "gemeinde", "stadt", "etat", "canton"].includes(m))) return true;
+  if (principal && (estLocalite(principal) || estLocalite(principal.replace(/-/g, "")))) return true;
+  if (!SUFFIXES_NEUTRES.includes(suffixe) && !adresseEtrangere(o.adresse)) return true;
+  return false;
+}
+
 export function estLeSiteDuBureau(url: string | null | undefined, nom: string, siteVerifie: string | null | undefined, o: OptionsSite): boolean {
   const h = hote(url);
   if (!h) return false;
   const etiquettes = h.split(".");
-  const suffixe = etiquettes[etiquettes.length - 1] ?? "";
   const principal = etiquettes.length >= 2 ? etiquettes[etiquettes.length - 2] : "";
   const morceaux = principal.split("-").filter(Boolean);
-  const estLocalite = (m: string) =>
-    (o.localites?.has(m) ?? false) || LOCALITES_DE_SECOURS.includes(m) || (o.localiteDeLaFiche ? formesDeLocalite(o.localiteDeLaFiche).includes(m) : false);
+  const estLocalite = localiteDe(o);
   // 1. Jamais.
-  if (JAMAIS_LE_SITE.some((d) => sous(h, d)) || HEBERGEURS.some((d) => sous(h, d))) return false;
-  if (sous(h, "admin.ch") || CANTONS.some((c) => sous(h, `${c}.ch`))) return false;
-  if (etiquettes.slice(0, -1).flatMap((e) => e.split("-")).some((m) => ["ville", "commune", "gemeinde", "stadt", "etat", "canton"].includes(m))) return false;
-  if (principal && (estLocalite(principal) || estLocalite(principal.replace(/-/g, "")))) return false;
-  if (!SUFFIXES_NEUTRES.includes(suffixe) && !adresseEtrangere(o.adresse)) return false;
+  if (jamaisLeSite(url, o)) return false;
   // 2. Un site vérifié.
   const verifie = hote(siteVerifie);
   if (verifie && sous(h, verifie)) return true;
@@ -389,6 +435,15 @@ export function estLeSiteDuBureau(url: string | null | undefined, nom: string, s
   const formes = formesDuNom(nom);
   const tousLesMots = new Set(formes.flat());
   if (morceaux.some((m) => AUTRES_METIERS.has(m) && !tousLesMots.has(m))) return false;
+  // Un prénom n'est jamais un mot distinctif (un domaine fait d'un prénom n'est pas le site du bureau), sauf dans le nom d'une
+  // société dont c'est le seul mot propre, avec un mot du métier et une forme de société (« Kaspar architectes EPFZ SA »).
+  // Ce mot n'est accepté qu'avec un mot du métier du nom dans le même domaine (« kaspar-architectes.ch », jamais « kaspar.ch »).
+  const prenomDeSociete = societeAuPrenom(nom);
+  if (prenomDeSociete) {
+    const colle = morceaux.join("");
+    const metiers = [...tousLesMots].filter((m) => m.length > 2 && motDeMetier(m));
+    if (colle.includes(prenomDeSociete) && metiers.some((m) => colle.includes(m))) return true;
+  }
   const distinctif = (m: string) => m.length >= 4 && !NON_DISTINCTIFS.has(m) && !PRENOMS.has(m) && !estLocalite(m);
   for (const mots of formes) {
     if (morceaux.some((m) => distinctif(m) && mots.includes(m))) return true;

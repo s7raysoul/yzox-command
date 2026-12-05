@@ -93,6 +93,38 @@ isOneToOne: false
       referencedColumns: ["company_id"]
     }
                   ]
+                },"architectes_dossiers": {
+                  Row: {
+                    "architect_id": string,"cherche_le": string,"cout_usd": number,"id": string,"rapport": NonNullable<Json>,"recherche_id": string | null,"sources": (string)[]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "architect_id": string,"cherche_le"?: string,"cout_usd"?: number,"id"?: string,"rapport": NonNullable<Json>,"recherche_id"?: string | null,"sources"?: (string)[]
+                  }
+                  Update: {
+                    "architect_id"?: string,"cherche_le"?: string,"cout_usd"?: number,"id"?: string,"rapport"?: NonNullable<Json>,"recherche_id"?: string | null,"sources"?: (string)[]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "architectes_dossiers_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architectes_dossiers_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architectes_dossiers_recherche_id_fkey"
+      columns: ["recherche_id"]
+isOneToOne: false
+      referencedRelation: "architectes_recherches"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"architectes_ne_plus_contacter_journal": {
                   Row: {
                     "action": string,"architect_id": string,"id": string,"le": string,"n": number,"nom": string,"par": string | null,"raison": string | null
@@ -106,6 +138,38 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"architectes_propositions": {
+                  Row: {
+                    "architect_id": string,"cree_le": string,"decide_le": string | null,"decide_par": string | null,"etat": string,"id": string,"raison": string,"recherche_id": string | null,"sorte": string,"source_url": string,"valeur": string,"valeur_cle": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "architect_id": string,"cree_le"?: string,"decide_le"?: string | null,"decide_par"?: string | null,"etat"?: string,"id"?: string,"raison": string,"recherche_id"?: string | null,"sorte": string,"source_url": string,"valeur": string,"valeur_cle"?: never
+                  }
+                  Update: {
+                    "architect_id"?: string,"cree_le"?: string,"decide_le"?: string | null,"decide_par"?: string | null,"etat"?: string,"id"?: string,"raison"?: string,"recherche_id"?: string | null,"sorte"?: string,"source_url"?: string,"valeur"?: string,"valeur_cle"?: never
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "architectes_propositions_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architectes_propositions_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architectes_propositions_recherche_id_fkey"
+      columns: ["recherche_id"]
+isOneToOne: false
+      referencedRelation: "architectes_recherches"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"architectes_recherches": {
                   Row: {
@@ -1805,6 +1869,12 @@ isOneToOne: true
 "architectes_chercher":
 { Args: { "p_apres"?: number,"p_canton"?: string,"p_cle"?: string,"p_limite"?: number,"p_nature"?: string,"p_ne_plus_contacter"?: boolean,"p_origine"?: string,"p_tri"?: string }; Returns: Json
                            },
+"architectes_proposition_ecarter":
+{ Args: { "p_proposition": string }; Returns: Json
+                           },
+"architectes_proposition_garder":
+{ Args: { "p_proposition": string }; Returns: Json
+                           },
 "attestations_a_renouveler":
 { Args: { "p_companies"?: (string)[],"p_jour"?: string }; Returns: {
               "document_id": string,"entreprise": string,"jours": number,"libelle": string,"nom_court": string,"offre_project_id": string,"offre_remise": string,"raison": string,"sorte": string,"valable_jusquau": string
@@ -1909,6 +1979,9 @@ isOneToOne: true
                            },
 "coordonnees_reserver":
 { Args: { "p_cout_au_pire": number,"p_declenchee_par": string,"p_demande"?: (string)[],"p_fiche": string,"p_modele": string }; Returns: Json
+                           },
+"coordonnees_reserver_sans_ia":
+{ Args: { "p_demande"?: (string)[],"p_fiche": string }; Returns: Json
                            },
 "coordonnees_reserver_session":
 { Args: { "p_demande"?: (string)[],"p_fiche": string }; Returns: Json

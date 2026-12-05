@@ -21,6 +21,7 @@ import {
   ecrireSurLaFiche,
   preparerLaFiche,
   completerLesLettres,
+  enregistrerPropositions,
   resultatDe,
   solder,
   verifierLeRapport,
@@ -28,6 +29,7 @@ import {
   type Dependances,
   type Ecrit,
   type Rapport,
+  type Refusee,
   type Solde,
   type Verification,
 } from "./coordonnees";
@@ -160,6 +162,10 @@ export type ResultatSession = {
   ecrit?: Ecrit;
   /** Lettres complétées par l'e-mail écrit. */
   filled?: number;
+  /** Les coordonnées refusées pour un doute : gardées comme propositions (à blanc : celles qui le seraient). */
+  propositions?: Pick<Refusee, "sorte" | "motif">[];
+  /** Propositions vraiment créées (nouvelles ; rien à blanc). */
+  propositionsCreees?: number;
   erreur?: string;
   rechercheId?: string;
 };
@@ -210,6 +216,7 @@ export async function appliquerRapportSession(
       site: verdictSite(f, v, rapport),
       resultat: resultatDe(manque, Boolean(v.email), Boolean(v.phone)),
       ecrit: { site: false, email: false, telephone: false },
+      propositions: v.refusees.map(({ sorte, motif }) => ({ sorte, motif })),
     };
   }
 
@@ -230,8 +237,11 @@ export async function appliquerRapportSession(
     await ecrireSurLaFiche(admin, ficheId, v, ecrit);
     const res = resultatDe(manque, ecrit.email, ecrit.telephone);
     solde = { resultat: res, sansCout: true, consomme, email: ecrit.email, telephone: ecrit.telephone, site: ecrit.site, motifs };
+    const propositionsCreees = await enregistrerPropositions(admin, ficheId, rechercheId, v.refusees);
     const filled = ecrit.email ? await completerLesLettres(admin, ficheId) : 0;
     resultat = {
+      propositions: v.refusees.map(({ sorte, motif }) => ({ sorte, motif })),
+      propositionsCreees,
       ficheId,
       rechercheId,
       email: verdict("email", manque, v, rapport),
@@ -251,6 +261,43 @@ export async function appliquerRapportSession(
     await solder(admin, rechercheId, 0, s, deps.attendre ?? attendreParDefaut);
   }
   return resultat;
+}
+
+export type ResultatPropositions = {
+  ficheId: string;
+  skipped?: string;
+  /** Les coordonnées refusées pour un doute, qui deviennent (ou deviendraient, à blanc) des propositions. */
+  propositions: Pick<Refusee, "sorte" | "motif">[];
+  /** Propositions vraiment créées (nouvelles : une proposition déjà là ou écartée ne se recrée pas) ; 0 à blanc. */
+  creees: number;
+  /** Coordonnées qui passeraient la vérification aujourd'hui (les règles ont changé depuis) : rien n'est écrit ici. */
+  passeraient: ("email" | "telephone" | "site")[];
+};
+
+/**
+ * Le passage « propositions » d'un rapport déjà appliqué (option --propositions du script, 20261213100000) : les mêmes
+ * vérifications (pages relues), puis SEULEMENT les propositions des coordonnées refusées pour un doute. Rien n'est écrit sur
+ * la fiche, aucune ligne n'est ajoutée au registre (la fiche n'est pas notée « cherchée » une seconde fois), la date de 90
+ * jours n'est pas regardée ; repassé, il ne crée rien de plus (une même coordonnée ne revient jamais). La base ignore une fiche
+ * « ne plus contacter » et une sorte que la fiche a déjà.
+ */
+export async function proposerDepuisLeRapport(
+  admin: Admin,
+  ligne: LigneSession,
+  { aBlanc = false, deps = {} }: { aBlanc?: boolean; deps?: Pick<Dependances, "lirePage" | "localites"> },
+): Promise<ResultatPropositions> {
+  const { ficheId, rapport } = ligne;
+  let p: Awaited<ReturnType<typeof preparerLaFiche>>;
+  try {
+    p = await preparerLaFiche(admin, ficheId, { force: true, avecConsigne: false, deps });
+  } catch (e) {
+    return { ficheId, skipped: (e as Error).message || "Fiche illisible.", propositions: [], creees: 0, passeraient: [] };
+  }
+  if ("skipped" in p) return { ficheId, skipped: p.skipped, propositions: [], creees: 0, passeraient: [] };
+  const v = await verifierLeRapport(p, rapport, deps.lirePage);
+  const passeraient = [...(v.email ? ["email" as const] : []), ...(v.phone ? ["telephone" as const] : []), ...(v.website ? ["site" as const] : [])];
+  const creees = aBlanc ? 0 : await enregistrerPropositions(admin, ficheId, null, v.refusees);
+  return { ficheId, propositions: v.refusees.map(({ sorte, motif }) => ({ sorte, motif })), creees, passeraient };
 }
 
 // Le garde-fou de cible vit dans cible.ts (partagé avec l'import du registre) ; réexporté ici pour le script de la session.

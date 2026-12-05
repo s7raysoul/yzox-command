@@ -170,3 +170,26 @@ Conditions lues :
 Ce que donne le registre, vérifié : raison sociale (parfois tout en minuscules), forme juridique (en français), n° IDE, rue (parfois sur deux lignes, « c/o … »), code postal, localité, canton (`schema:addressRegion`) ; seules les entreprises actives (une raison sociale peut finir par « en liquidation » : signalé à l'écran). Pas de recherche par mots dans le service (pas d'index de texte) : filtre `REGEX` insensible à la casse, chaque lettre étant remplacée par une classe fixe de ses formes accentuées.
 
 Vitesse mesurée le 4.12.2026 (depuis le Mac ; nom courant, nom rare, nom avec « & », avec accents, avec apostrophe) : un nom présent sort en 0,3 à 0,6 s (le service s'arrête aux premières réponses) ; un nom absent oblige à tout parcourir : un canton 0,4 à 1,1 s, les quatre cantons de l'application 2,3 à 2,5 s, **le reste de la Suisse 8,7 à 8,9 s**, toute la Suisse d'un coup 10,4 s ; un tri côté service (ORDER BY) porte la même recherche à 8 à 10 s. D'où : par défaut, le canton choisi ou Vaud, Fribourg, Genève, Neuchâtel (délai 6 s) ; le reste de la Suisse seulement sur un appui de plus (« plus lent », délai 12 s) ; le tri se fait dans l'application. Une entreprise par numéro IDE : 0,07 à 0,1 s. Savoir si le but de l'entreprise dit « archit… » (calculé par le service, seul « vrai » ou « faux » revient) : mesuré sans effet sensible, ±0,1 s sur les mêmes recherches ; les architectes passent donc en premier, parmi les 42 lignes au plus que rend le service (pour un nom très courant, le service choisit ces lignes : un architecte peut rester hors de la liste ; préciser le nom).
+
+### Registre du commerce : capital, inscription et personnes (lot « recherche qui trouve », lu le 4.12.2026)
+
+Besoin : la recherche complète (« Tout chercher sur ce bureau ») doit noter le capital, la date d'inscription, les personnes inscrites avec leur fonction, leurs parts et leur signature. Le registre ouvert (LINDAS) ne les donne pas.
+
+**Extraits cantonaux par n° IDE** (adresses données par le site Zefix pour chaque entreprise) :
+- Fribourg : `https://adm.appls.fr.ch/hrcmatic/extract?companyOfsUid=CHE-…` ; Genève : `http://app2.ge.ch/ecohrcinternet/extract?lang=FR&companyOfsUid=CHE-…` ; Neuchâtel : `https://rcnet.ne.ch/extract?companyOfsUid=CHE-…` ; Vaud : `https://prestations.vd.ch/pub/101266/extract?…` (**jamais ouvert**).
+- Forme : une application qui se remplit dans le navigateur. La page seule est vide (un essai par canton, FR, GE, NE, le 4.12.2026, fichiers supprimés) ; son service de données (`api/public/…`) répond **403** à toute lecture hors navigateur, dans les trois cantons. On s'arrête là : on ne contourne pas. La lecture de page de l'IA ne lance pas le JavaScript : lui donner l'adresse ne servirait à rien (une page vide, payée).
+- Conclusion : **pas utilisé**.
+
+**Feuille officielle suisse du commerce (FOSC)**, interface officielle du SECO, `https://amtsblattportal.ch/api/v1/publications` :
+- Conditions : `https://amtsblattportal.ch/docs/api/`, « 1.1. Terms of use — The API is freely accessible for anyone to use. »
+- Forme : la liste par mot-clé (le n° IDE `CHE-123.456.789`, rubrique HR) en XML, puis chaque publication en XML (`…/publications/{id}/xml`) : capital nominal structuré, date du journal, siège, forme, et le texte publié (personnes avec origine, domicile, fonction, parts, signature).
+- Couverture : depuis septembre 2018. Essai du 4.12.2026 sur trois bureaux de la base locale : Fribourg, une publication (2022, modification, capital donné) ; Genève et Neuchâtel, aucune (pas de changement depuis 2018).
+- Usage (src/architects/fosc.ts) : seulement à la demande (« Tout chercher sur ce bureau »), une liste et quatre publications au plus, l'une après l'autre. Le code retire du texte l'origine, le domicile, la nationalité, la naissance et les adresses (`texteFoscSansPrive`, puis le contrôle « texte privé ») avant de le donner à l'IA et avant d'écrire quoi que ce soit.
+- Conclusion : **la source officielle choisie**, lue par le code (voie « le code lit »).
+
+**Annuaires d'entreprises** (conditions lues le 4.12.2026) — tous **exclus** de la recherche par l'IA (sites interdits, `src/architects/sites-interdits.ts`) :
+- moneyhouse.ch (`/fr/terms`) : « utilisation personnelle et non commerciale » ; « son extension à d'autres systèmes requièrent l'accord exprès de Moneyhouse » ; données à ne pas transmettre à des tiers.
+- help.ch (`/agb.cfm`) : robots, moissonnage et entraînement d'IA interdits (ch. 9, lu par résumé : page tronquée).
+- northdata (`/_agb`) : lecture par scripts interdite (« scraping »), sauf par leurs interfaces.
+- easymonitoring.ch : conditions illisibles (le serveur refuse : 403) ; business-monitor.ch : serveur indisponible (503). Exclus par prudence.
+- zefix.ch / zefix.admin.ch : application dans le navigateur, sans conditions lisibles sans JavaScript ; pas lue (la même information vient de LINDAS et de la FOSC).

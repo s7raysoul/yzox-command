@@ -13,12 +13,15 @@ import {
   SearchUnavailableError,
   SoldeError,
   TOURS_MAX,
+  PAGES_LUES_MAX,
+  CONTENU_PAGE_MAX,
   chercherCoordonnees,
   consignePour,
   coutAuPire,
   coutDe,
   coutTourAuPire,
   demanderAuService,
+  demanderAvecPortee,
   nomDeCollectivite,
   sourceInterdite,
   type Appeler,
@@ -28,6 +31,8 @@ import {
 } from "./coordonnees";
 import { confianceSurLaPage, coordonneeVerifiee, estLeSiteDuBureau, motsSignificatifs, positionsDeLEmail, positionsDuTelephone, texteDeLaPage } from "./page";
 import { estUnMobile, telephoneEnregistre, telephoneSuisse } from "./telephone";
+import { SITES_INTERDITS } from "./sites-interdits";
+import { PORTEE_COMPLETE } from "./dossier";
 
 // La recherche des coordonnées, sans aucun appel réel : le service d'IA (demander, ou l'appel au service) et les pages
 // (lirePage) sont remplacés ; la base est en mémoire, avec les règles de coordonnees_reserver et coordonnees_solder.
@@ -92,6 +97,11 @@ function service(r: Rapport | (() => Rapport | Promise<never>), c = consomme(), 
       if (url.startsWith(`${SITE}/`)) return PAGE;
       throw new Error("page introuvable");
     },
+    // L'étape sans IA (adresse évidente du site) ne trouve rien dans ces essais : ils portent sur la recherche payante. Elle a
+    // ses propres essais (adresse-evidente.test.ts, et plus bas « sans IA »).
+    lirePageAvecAdresse: async () => {
+      throw new Error("aucun site deviné dans cet essai");
+    },
   };
   return { deps, appels: () => appels, consigne: () => consigneVue };
 }
@@ -105,14 +115,17 @@ const personne = { bureau: false, localites: LOCALITES };
 
 // ——— Les bornes et le coût au pire ———
 
-test("le coût au pire : trois appels pleins (marge de 100 000 jetons d'entrée, 4 000 de sortie) et trois recherches web", () => {
+test("le coût au pire : trois appels pleins (marge de 200 000 jetons d'entrée, 4 000 de sortie) et trois recherches web ; quatre pages", () => {
   assert.equal(TOURS_MAX, 3);
   assert.equal(RECHERCHES_WEB_MAX, 3);
   assert.equal(SORTIE_MAX_PAR_TOUR, 4000);
-  assert.equal(ENTREE_AU_PIRE_PAR_TOUR, 100_000);
-  // Sonnet 5.5 : un appel 100 000 × 2 $ + 4 000 × 10 $ = 0,24 $ ; trois appels 0,72 $ ; trois recherches web 0,03 $.
-  assert.equal(Math.round(coutTourAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.24);
-  assert.equal(Math.round(coutAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.75);
+  assert.equal(ENTREE_AU_PIRE_PAR_TOUR, 200_000);
+  assert.equal(PAGES_LUES_MAX, 4);
+  assert.equal(CONTENU_PAGE_MAX, 10_000);
+  // Sonnet 5.5 : un appel 200 000 × 2 $ + 4 000 × 10 $ = 0,44 $ ; trois appels 1,32 $ ; trois recherches web 0,03 $ ; la
+  // lecture de page ne coûte que ses jetons (dans la marge).
+  assert.equal(Math.round(coutTourAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.44);
+  assert.equal(Math.round(coutAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 1.35);
   assert.equal(RECHERCHES_WEB_MAX * RECHERCHE_WEB_USD, 0.03);
 });
 
@@ -125,7 +138,7 @@ test("tarifs : un modèle inconnu est compté au tarif le plus cher de la table,
   assert.equal(coutEstime("claude-sonnet-5-5", { entree: 0, cacheEcrit: 1_000_000, sortie: 0 }), 2.5);
   assert.equal(coutEstime("claude-sonnet-5", { entree: 1_000_000, sortie: 0 }), 2, "« claude-sonnet-5 » n'est pas pris pour « claude-sonnet-5-5 »");
   // Un appel parti sans consommation connue : un appel au pire de plus.
-  assert.equal(coutDe({ ...consomme({ entree: 0, sortie: 0, recherchesWeb: 0 }), appelsSansUsage: 1 }), 0.24);
+  assert.equal(coutDe({ ...consomme({ entree: 0, sortie: 0, recherchesWeb: 0 }), appelsSansUsage: 1 }), 0.44);
   const avant = console.warn;
   console.warn = () => undefined;
   try {
@@ -320,7 +333,7 @@ test("trouvé : e-mail et téléphone vérifiés sur le site du bureau ; réserv
   assert.equal(b.tables.architectes_recherches.length, 1);
   const l = ligne(b);
   assert.equal(l.etat, "solde");
-  assert.equal(l.cout_reserve_usd, 0.75);
+  assert.equal(l.cout_reserve_usd, 1.35);
   assert.deepEqual(l.demande, ["email", "telephone", "site"]);
   assert.equal(l.declenchee_par, "matin");
   assert.equal(l.resultat, "trouve");
@@ -418,16 +431,19 @@ test("fiche marquée ou collectivité : jamais cherchée (bouton compris), rien 
   }
 });
 
-test("la base refuse la réservation (plafond à 0, atteint, déjà en cours) : rien n'est appelé, la raison est dite", async () => {
+test("la base refuse la réservation (plafond à 0, atteint) : l'IA n'est pas appelée, la raison est dite ; l'essai sans IA est noté à 0 $ sans marquer la fiche", async () => {
   const zero = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
   const s = service(rapport());
   const r = await chercherCoordonnees(zero.client, "a1", { declencheePar: "matin", deps: s.deps });
   assert.equal(r.refus, "plafond_a_zero");
-  assert.match(r.skipped ?? "", /0 \$/);
+  assert.match(r.iaPasPartie ?? "", /0 \$/);
   const court = fauxClient({ architects: [fiche()] }, { budgetUsd: 0.5 });
   assert.equal((await chercherCoordonnees(court.client, "a1", { declencheePar: "matin", deps: s.deps })).refus, "plafond_atteint");
   assert.equal(s.appels(), 0);
-  assert.equal(zero.tables.architectes_recherches.length + court.tables.architectes_recherches.length, 0);
+  for (const b of [zero, court]) {
+    assert.deepEqual(b.tables.architectes_recherches.map((l) => [l.declenchee_par, l.cout_usd, l.resultat]), [["sans_ia", 0, "rien"]]);
+    assert.equal(b.tables.architects[0].email_checked_at, null, "la fiche reste à chercher par l'IA");
+  }
 });
 
 test("double appui sur le bouton : la seconde recherche est refusée par la base (« déjà en cours »), une seule part", async () => {
@@ -442,7 +458,9 @@ test("double appui sur le bouton : la seconde recherche est refusée par la base
   liberer();
   assert.ok((await premiere) instanceof EchecPaye);
   assert.equal(s.appels(), 1);
-  assert.equal(b.tables.architectes_recherches.length, 1);
+  // Une seule recherche payante ; après son échec, l'essai sans IA est noté à 0 $.
+  assert.deepEqual(b.tables.architectes_recherches.map((l) => l.declenchee_par), ["bouton", "sans_ia"]);
+  assert.equal(b.tables.architectes_recherches[1].cout_usd, 0);
 });
 
 test("échec avec consommation connue : soldé « echec » au coût réel ; la date d'échec est posée ; EchecPaye porte le coût", async () => {
@@ -473,7 +491,7 @@ test("exception sans consommation connue (réseau coupé après l'envoi) : sold�
   };
   await assert.rejects(chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps }), EchecPaye);
   assert.equal(ligne(b).resultat, "echec");
-  assert.equal(ligne(b).cout_usd, 0.24);
+  assert.equal(ligne(b).cout_usd, 0.44);
 });
 
 test("une exception APRÈS la réponse (écriture de la fiche impossible) : soldée au coût réel de la réponse", async () => {
@@ -551,7 +569,7 @@ test("le solde échoue trois fois : SoldeError, journalisée ; la ligne reste «
     console.error = avant;
   }
   assert.equal(ligne(b).etat, "en_cours");
-  assert.equal(ligne(b).cout_usd, 0.75);
+  assert.equal(ligne(b).cout_usd, 1.35);
   assert.equal(essais, 3, "trois essais");
   assert.equal(journal.length, 1);
 });
@@ -619,20 +637,31 @@ function appelsSuccessifs(reponses: (Anthropic.Message | Error)[]) {
 test("boucle : le coût est lu dans chaque réponse ; max_uses = ce qui reste ; pas de paramètre de repli", async () => {
   const { appeler, vus } = appelsSuccessifs([message([texte], { stop: "pause_turn", recherches: 2, entree: 30_000, sortie: 700 }), message([rapportBloc], { recherches: 1, entree: 40_000, sortie: 900 })]);
   const r = await demanderAuService("consigne", "système", undefined, appeler);
-  assert.deepEqual(r.consomme, { entree: 70_000, cacheEcrit: 0, cacheLu: 0, sortie: 1600, recherchesWeb: 3, modele: "claude-sonnet-5-5" });
+  assert.deepEqual(r.consomme, { entree: 70_000, cacheEcrit: 0, cacheLu: 0, sortie: 1600, recherchesWeb: 3, pagesLues: 0, modele: "claude-sonnet-5-5" });
   const outils = (p: Anthropic.MessageCreateParamsNonStreaming) => p.tools as unknown as { name: string; max_uses?: number; blocked_domains?: string[] }[];
   assert.equal(outils(vus[0])[0].max_uses, 3);
   assert.equal(outils(vus[1])[0].max_uses, 1);
-  assert.deepEqual(outils(vus[0])[0].blocked_domains, ["local.ch", "search.ch", "architectes.ch"]);
+  assert.deepEqual(outils(vus[0])[0].blocked_domains, [...SITES_INTERDITS]);
   assert.equal(vus[0].max_tokens, SORTIE_MAX_PAR_TOUR);
   assert.ok(!("fallbacks" in vus[0]) && !("betas" in vus[0]), "aucun repli demandé");
+});
+
+test("effort : la recherche légère reste à « low » ; la recherche complète demande « medium » avec une sortie de 16 000 jetons", async () => {
+  const legere = appelsSuccessifs([message([rapportBloc])]);
+  await demanderAuService("consigne", "système", undefined, legere.appeler);
+  assert.deepEqual(legere.vus[0].output_config, { effort: "low" });
+  const complete = appelsSuccessifs([message([{ type: "tool_use", id: "t", name: "report_bureau", input: {} } as unknown as Bloc])]);
+  await demanderAvecPortee("consigne", "système", PORTEE_COMPLETE, undefined, complete.appeler);
+  assert.deepEqual(complete.vus[0].output_config, { effort: "medium" });
+  assert.equal(complete.vus[0].max_tokens, 16_000);
+  assert.ok(!("thinking" in complete.vus[0]), "la réflexion reste celle du modèle (adaptative par défaut)");
 });
 
 test("boucle : trois recherches faites sans résultat, pas d'appel de plus ; coût trop proche du pire, arrêt entre deux appels", async () => {
   const a = appelsSuccessifs([message([texte], { stop: "pause_turn", recherches: 3 })]);
   const e1 = await demanderAuService("c", "s", undefined, a.appeler).catch((x) => x);
   assert.ok(e1 instanceof RechercheEchouee);
-  assert.match(e1.message, /trois recherches web/);
+  assert.match(e1.message, /3 recherches web/);
   assert.equal(a.vus.length, 1);
   assert.equal(e1.consomme.recherchesWeb, 3);
 
@@ -776,12 +805,231 @@ test("les motifs : chaque refus est écrit au registre, pour l'e-mail et le tél
     declencheePar: "matin",
     deps: service(rapport({ email: null, email_source_url: null, email_source_type: null, telephone: "026 000 99 99", website: "https://annuaire.example.org/essai" })).deps,
   });
-  assert.deepEqual(ligne(b).motifs, ["site:non_verifie", "email:modele_rien_rendu", "telephone:absente"]);
+  // L'étape sans IA a essayé l'adresse évidente du site, sans succès (évident_rien), avant l'IA.
+  assert.deepEqual(ligne(b).motifs, ["site:evident_rien", "site:non_verifie", "email:modele_rien_rendu", "telephone:absente"]);
   const c = fauxClient({ architects: [fiche()] });
   await chercherCoordonnees(c.client, "a1", { declencheePar: "matin", deps: service(rapport({ email_source_url: "https://www.local.ch/x", telephone_confidence: "faible" })).deps });
-  assert.deepEqual(ligne(c).motifs, ["email:site_interdit", "telephone:confiance_faible"]);
+  assert.deepEqual(ligne(c).motifs, ["site:evident_rien", "email:site_interdit", "telephone:confiance_faible"]);
   // Un échec : le motif du service.
   const d = fauxClient({ architects: [fiche()] });
   await chercherCoordonnees(d.client, "a1", { declencheePar: "matin", deps: { demander: async () => Promise.reject(new RechercheEchouee("coupée", consomme())) } }).catch(() => undefined);
-  assert.deepEqual(ligne(d).motifs, ["service:echec"]);
+  assert.deepEqual(ligne(d).motifs, ["site:evident_rien", "service:echec"]);
+});
+
+// ——— v4.13 : l'étape sans IA, puis l'IA ; les propositions ———
+
+/** Le service, avec l'étape sans IA qui trouve le site deviné « atelier-essai.ch » et y lit ces pages. */
+function avecSiteDevine(r: Rapport, pagesDuSite: Record<string, string>, c = consomme()) {
+  const s = service(r, c);
+  s.deps.lirePageAvecAdresse = async (url) => {
+    if (url in pagesDuSite) return { html: pagesDuSite[url], url };
+    throw new Error("introuvable");
+  };
+  return s;
+}
+const ACCUEIL_ESSAI = `<html><body><h1>Atelier Essai SA</h1><p>Rue de l'Essai 1, 1700 Fribourg</p><a href="/contact">Contact</a></body></html>`;
+const CONTACT_ESSAI = `<html><body><h1>Atelier Essai SA</h1><address>Rue de l'Essai 1, 1700 Fribourg<br>Tél. 026 000 12 34<br><a href="mailto:info@atelier-essai.ch">info@atelier-essai.ch</a></address></body></html>`;
+
+test("sans IA : le site deviné donne l'e-mail et le téléphone ; AUCUN appel payant, recherche « sans_ia » à 0 $, site écrit", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
+  const s = avecSiteDevine(rapport(), { "https://www.atelier-essai.ch/": ACCUEIL_ESSAI, "https://www.atelier-essai.ch/contact": CONTACT_ESSAI });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps });
+  assert.equal(s.appels(), 0, "aucun appel au service");
+  assert.equal(r.sansIA, true);
+  assert.equal(r.coutUsd, 0);
+  const l = ligne(b);
+  assert.equal(l.declenchee_par, "sans_ia");
+  assert.equal(l.cout_usd, 0);
+  assert.equal(l.resultat, "trouve");
+  assert.ok((l.motifs as string[]).includes("site:evident_verifie"));
+  const f = b.tables.architects[0];
+  assert.equal(f.email, "info@atelier-essai.ch");
+  assert.equal(f.phone, "026 000 12 34");
+  assert.equal(f.website, "https://www.atelier-essai.ch/");
+  assert.equal(f.website_provenance, "verifie");
+  assert.equal(f.email_source_url, "https://www.atelier-essai.ch/contact");
+});
+
+test("sans IA puis IA : le téléphone lu sur le site ; l'IA ne cherche que l'e-mail, avec le site et les pages déjà lues dans sa consigne", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const contactSansEmail = CONTACT_ESSAI.replace(/<a href="mailto:[^<]+<\/a>/, "");
+  const s = avecSiteDevine(rapport({ telephone: null, telephone_source_url: null, telephone_source_type: null }), { "https://www.atelier-essai.ch/": ACCUEIL_ESSAI, "https://www.atelier-essai.ch/contact": contactSansEmail });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps });
+  assert.equal(s.appels(), 1);
+  assert.match(s.consigne(), /Site trouvé par l'application \(page d'accueil vérifiée : nom et localité\) : https:\/\/www\.atelier-essai\.ch\//);
+  assert.match(s.consigne(), /Pages déjà lues par l'application/);
+  assert.match(s.consigne(), /Trouvez l'adresse e-mail professionnelle de ce bureau\./);
+  assert.ok(!/numéro de téléphone/.test(s.consigne()), "le téléphone n'est plus demandé");
+  const l = ligne(b);
+  assert.equal(l.declenchee_par, "bouton");
+  assert.deepEqual(l.demande, ["email"]);
+  assert.equal(b.tables.architects[0].phone, "026 000 12 34");
+  assert.equal(b.tables.architects[0].email, "info@essai.invalid");
+  assert.equal(r.found && r.foundPhone, true);
+  assert.deepEqual(r.essais?.ia, { recherches: 2, pages: 0 });
+});
+
+test("propositions : une coordonnée refusée pour un doute est gardée (page, raison, recherche), jamais écrite sur la fiche ; une page interdite jamais", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const page = `<html><body><h1>Un autre nom</h1><p>Écrire à info@essai.invalid</p><p>026 000 12 34</p></body></html>`;
+  const s = service(rapport({ email_source_url: "https://annuaire.example.org/x", email_source_type: "annuaire_professionnel", email_confidence: "moyenne", telephone_source_url: "https://www.local.ch/x" }), consomme(), { "https://annuaire.example.org/x": page });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
+  assert.equal(b.tables.architects[0].email, null);
+  const p = b.tables.architectes_propositions ?? [];
+  assert.equal(p.length, 1);
+  assert.equal(p[0].sorte, "email");
+  assert.equal(p[0].valeur, "info@essai.invalid");
+  assert.equal(p[0].source_url, "https://annuaire.example.org/x");
+  assert.equal(p[0].raison, "nom_absent");
+  assert.equal(p[0].recherche_id, ligne(b).id);
+  assert.equal(r.propositions, 1);
+  // Repassé : rien de plus (une même coordonnée ne revient jamais).
+  b.tables.architectes_recherches.length = 0;
+  await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", force: true, deps: s.deps });
+  assert.equal((b.tables.architectes_propositions ?? []).length, 1);
+});
+
+test("propositions : « la recherche doutait » n'est proposé que si la coordonnée est bien écrite sur la page", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const s = service(rapport({ email_confidence: "faible", telephone: "026 000 99 99", telephone_confidence: "faible" }));
+  await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
+  const p = b.tables.architectes_propositions ?? [];
+  // L'e-mail est sur la page (PAGE) : proposé ; le numéro n'y est pas : rien.
+  assert.deepEqual(
+    p.map((x) => [x.sorte, x.raison]),
+    [["email", "confiance_faible"]],
+  );
+});
+
+test("plafond à 0 : l'IA ne part pas, mais ce que l'étape sans IA a trouvé est écrit (« sans_ia », 0 $), et le refus est dit", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
+  const contactSansEmail = CONTACT_ESSAI.replace(/<a href="mailto:[^<]+<\/a>/, "");
+  const s = avecSiteDevine(rapport(), { "https://www.atelier-essai.ch/": ACCUEIL_ESSAI, "https://www.atelier-essai.ch/contact": contactSansEmail });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps });
+  assert.equal(s.appels(), 0);
+  assert.equal(r.refus, "plafond_a_zero");
+  assert.equal(r.foundPhone, true);
+  assert.equal(ligne(b).declenchee_par, "sans_ia");
+  assert.equal(b.tables.architects[0].phone, "026 000 12 34");
+});
+
+test("l'outil de lecture de page : web_fetch_20260318, appels directs, sites interdits exclus, pages bornées", async () => {
+  const { appeler, vus } = appelsSuccessifs([message([rapportBloc], { recherches: 1, entree: 10_000, sortie: 300 })]);
+  await demanderAuService("consigne", "système", undefined, appeler);
+  const outils = vus[0].tools as unknown as { type?: string; name: string; max_uses?: number; blocked_domains?: string[]; max_content_tokens?: number; allowed_callers?: string[] }[];
+  const lecture = outils.find((o) => o.name === "web_fetch")!;
+  assert.equal(lecture.type, "web_fetch_20260318");
+  assert.equal(lecture.max_uses, PAGES_LUES_MAX);
+  assert.equal(lecture.max_content_tokens, CONTENU_PAGE_MAX);
+  assert.deepEqual(lecture.allowed_callers, ["direct"]);
+  assert.deepEqual(lecture.blocked_domains, [...SITES_INTERDITS]);
+  assert.match(CONSIGNE_SYSTEME, /ouvre au plus quatre pages/);
+  assert.match(CONSIGNE_SYSTEME, /N'ouvre jamais une page de résultats d'un moteur de recherche/);
+});
+
+// ——— Relecture du lot v4.13 ———
+
+const ACCUEIL_HOMONYME = `<html><body><h1>Atelier Essai</h1><p>Atelier Essai, électricité générale</p><p>Avenue des Fils 9, 1700 Fribourg</p><a href="/contact">Contact</a></body></html>`;
+const CONTACT_HOMONYME = `<html><body><h1>Atelier Essai</h1><address>Avenue des Fils 9<br>1700 Fribourg<br>Tél. 026 000 99 99<br><a href="mailto:info@atelier-essai.ch">info@atelier-essai.ch</a></address></body></html>`;
+
+test("relecture 1 : un site deviné sans la rue de la fiche n'écrit rien ; site, e-mail, téléphone proposés ; l'IA part comme si rien n'était trouvé", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const s = avecSiteDevine(rapport({ email: null, email_source_url: null, email_source_type: null, telephone: null, telephone_source_url: null, telephone_source_type: null, website: null }), {
+    "https://www.atelier-essai.ch/": ACCUEIL_HOMONYME,
+    "https://www.atelier-essai.ch/contact": CONTACT_HOMONYME,
+  });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps });
+  assert.equal(s.appels(), 1, "l'IA part");
+  assert.ok(!/Site trouvé par l'application/.test(s.consigne()) && !/Pages déjà lues/.test(s.consigne()), "comme si rien n'avait été trouvé");
+  assert.match(s.consigne(), /Trouvez l'adresse e-mail professionnelle et le numéro de téléphone professionnel, et le site web officiel/);
+  const f = b.tables.architects[0];
+  assert.equal(f.email, null);
+  assert.equal(f.phone, null);
+  assert.equal(f.website, null);
+  const p = (b.tables.architectes_propositions ?? []).map((x) => [x.sorte, x.valeur, x.raison]);
+  assert.deepEqual(p, [
+    ["site", "https://www.atelier-essai.ch/", "devine_a_verifier"],
+    ["email", "info@atelier-essai.ch", "devine_a_verifier"],
+    ["telephone", "026 000 99 99", "devine_a_verifier"],
+  ]);
+  assert.equal(r.essais?.siteAVerifier, "https://www.atelier-essai.ch/");
+});
+
+test("relecture 2 : trouvaille partielle sans IA, plafond refusé : écrite, sans marquer la fiche « cherchée » ; la suite pour l'IA", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0.5 });
+  const contactSansEmail = CONTACT_ESSAI.replace(/<a href="mailto:[^<]+<\/a>/, "");
+  const s = avecSiteDevine(rapport(), { "https://www.atelier-essai.ch/": ACCUEIL_ESSAI, "https://www.atelier-essai.ch/contact": contactSansEmail });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
+  assert.equal(r.refus, "plafond_atteint");
+  assert.equal(r.foundPhone, true);
+  const f = b.tables.architects[0];
+  assert.equal(f.phone, "026 000 12 34");
+  assert.equal(f.email_checked_at, null, "la fiche reste à chercher par l'IA pour l'e-mail");
+  assert.equal(ligne(b).declenchee_par, "sans_ia");
+});
+
+test("relecture 3 : l'étape sans IA plante : l'IA prend le relais, sans erreur pour la fiche", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const s = service(rapport());
+  s.deps.lirePageAvecAdresse = async (url) =>
+    ({
+      url,
+      get html(): string {
+        throw new Error("page imprévue");
+      },
+    }) as never;
+  const avant = console.warn;
+  console.warn = () => undefined;
+  try {
+    const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps });
+    assert.equal(s.appels(), 1);
+    assert.equal(r.found, true);
+  } finally {
+    console.warn = avant;
+  }
+});
+
+test("relecture 4 : une fiche qui n'est pas un bureau : seulement le site d'un bureau ou un annuaire professionnel ; jamais « autre », jamais « la recherche doutait »", async () => {
+  const page = `<html><body><h1>Un autre nom</h1><p>info@essai.invalid</p><p>026 000 12 34</p></body></html>`;
+  const essai = async (plus: Partial<Rapport>) => {
+    const b = fauxClient({ architects: [fiche({ nature: "personne", name: "Essai Personne" })] });
+    const s = service(rapport({ website: null, ...plus }), consomme(), { "https://annuaire.example.org/x": page });
+    await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
+    return (b.tables.architectes_propositions ?? []).map((x) => [x.sorte, x.raison]);
+  };
+  const annuaire = { email_source_url: "https://annuaire.example.org/x", telephone_source_url: "https://annuaire.example.org/x", email_source_type: "annuaire_professionnel" as const, telephone_source_type: "annuaire_professionnel" as const, email_confidence: "moyenne" as const, telephone_confidence: "moyenne" as const };
+  assert.deepEqual(await essai(annuaire), [["email", "nom_absent"], ["telephone", "nom_absent"]]);
+  assert.deepEqual(await essai({ ...annuaire, email_source_type: "autre", telephone_source_type: "autre" }), [], "page « autre » : rien");
+  assert.deepEqual(await essai({ ...annuaire, email_confidence: "faible", telephone_confidence: "faible" }), [], "la recherche doutait : rien");
+});
+
+test("relecture 5 : l'outil de lecture de page refusé par le compte arrête le passage (SearchUnavailableError)", async () => {
+  const refus = Anthropic.APIError.generate(400, { type: "error", error: { type: "invalid_request_error", message: "web_fetch tool is not enabled for this organization" } }, undefined, new Headers());
+  await assert.rejects(
+    demanderAuService("consigne", "système", undefined, async () => {
+      throw refus;
+    }),
+    (e) => e instanceof SearchUnavailableError && /lire les pages web/.test((e as Error).message),
+  );
+});
+
+test("relecture I4 : trouvaille partielle sans IA, puis échec de l'IA : écrite avec sa ligne « sans IA », sans marquer la fiche pour 90 jours", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const contactSansEmail = CONTACT_ESSAI.replace(/<a href="mailto:[^<]+<\/a>/, "");
+  const s = avecSiteDevine(rapport(), { "https://www.atelier-essai.ch/": ACCUEIL_ESSAI, "https://www.atelier-essai.ch/contact": contactSansEmail });
+  s.deps.demander = async () => Promise.reject(new RechercheEchouee("coupée", consomme()));
+  await assert.rejects(chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps }), EchecPaye);
+  const f = b.tables.architects[0];
+  assert.equal(f.phone, "026 000 12 34", "écrit malgré l'échec de l'IA");
+  assert.equal(f.email_checked_at, null, "pas marquée pour 90 jours");
+  assert.ok(f.email_search_failed_at, "reprise après le délai d'un échec");
+  assert.deepEqual(b.tables.architectes_recherches.map((l) => [l.declenchee_par, l.resultat]), [["bouton", "echec"], ["sans_ia", "partiel"]]);
+});
+
+test("B1 : la note de l'IA n'est plus gardée dans le résultat de la recherche légère (jobs.result)", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: service(rapport({ note: "Exemplo Jean, de Bulle, à Pully, associé." })).deps });
+  assert.equal(r.found, true);
+  assert.equal(r.note, undefined);
+  assert.ok(!JSON.stringify(r).includes("Exemplo"));
 });

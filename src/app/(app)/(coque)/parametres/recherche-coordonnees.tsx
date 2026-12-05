@@ -21,8 +21,10 @@ export function RechercheCoordonnees({ etat, peutChanger, retour = null }: { eta
     // Venu d'une fiche (« Régler le plafond ») : le panneau est ouvert d'office.
     <Repli id="coordonnees" titre="Coordonnées des architectes" apercu={apercu} ouvert={retour !== null}>
       <p className="px-[18px] pb-2 text-second text-encre-2">
-        Chaque matin, l&apos;IA cherche sur le web l&apos;e-mail et le téléphone des bureaux et des architectes qui n&apos;en ont pas. Rien
-        n&apos;est deviné : une coordonnée n&apos;est gardée que si elle figure sur une page relue par l&apos;application.
+        Chaque matin, l&apos;application lit d&apos;abord, sans IA et sans coût, le site des bureaux qui n&apos;ont pas d&apos;e-mail ou de
+        téléphone (30 fiches au plus) ; l&apos;IA cherche ensuite sur le web ce qui manque encore, dans la limite du plafond. Rien
+        n&apos;est deviné : une coordonnée n&apos;est gardée que si elle figure sur une page relue par l&apos;application ; ce qui reste
+        douteux est montré sur la fiche, « à vérifier ».
         Une fiche venue du registre du commerce n&apos;est cherchée le matin que si un chantier la cite : sinon, le bouton de sa fiche le fait quand
         vous le voulez.
       </p>
@@ -51,7 +53,15 @@ export function RechercheCoordonnees({ etat, peutChanger, retour = null }: { eta
         </p>
       )}
       {aZero && (
-        <p className="px-[18px] pb-2 text-second font-semibold text-presse">Plafond à 0 $ : aucune recherche ne part tant qu&apos;il n&apos;est pas réglé.</p>
+        <p className="px-[18px] pb-2 text-second font-semibold text-presse">
+          Plafond à 0 $ : l&apos;IA ne part pas tant qu&apos;il n&apos;est pas réglé. Le matin, le bouton d&apos;une fiche et l&apos;ajout d&apos;un
+          bureau lisent quand même son site, sans IA ni coût.
+        </p>
+      )}
+      {budget !== null && budget.recherches_sans_ia > 0 && (
+        <p className="px-[18px] pb-2 text-second text-encre-2">
+          Ce mois, {formatCount(budget.recherches_sans_ia)} fiche{budget.recherches_sans_ia > 1 ? "s" : ""} lue{budget.recherches_sans_ia > 1 ? "s" : ""} sur le site du bureau, sans IA, sans coût et hors plafond.
+        </p>
       )}
       {budget !== null && budget.recherches_session > 0 && (
         <p className="px-[18px] pb-2 text-second text-encre-2">

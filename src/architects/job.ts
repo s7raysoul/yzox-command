@@ -13,10 +13,12 @@ import {
   SoldeError,
   chercherCoordonnees,
   nomDeCollectivite,
+  type MemoSansIA,
   type Declencheur,
   type Dependances,
   type ResultatRecherche,
 } from "./coordonnees";
+import { chercherToutSurLeBureau, type DependancesCompletes } from "./dossier";
 import { linkProjectArchitects } from "./link";
 import { PLAFOND_ATTEINT, PLAFOND_A_ZERO, lireBudget, type Budget } from "./plafond";
 import { fillDraftRecipients } from "./recipients";
@@ -27,13 +29,20 @@ type Admin = SupabaseClient<Database>;
 export const MAX_PER_RUN = 30;
 const CONCURRENCY = 3;
 const CHUNK = 200;
+/**
+ * Une fiche déjà lue sans IA (ligne « sans_ia » au registre) il y a moins de REVOIR_SANS_IA_JOURS : le matin ne relit pas
+ * son site (l'IA peut encore partir pour elle) ; et quand l'IA ne peut pas partir (plafond), le matin la laisse pour lire
+ * d'autres fiches.
+ */
+export const REVOIR_SANS_IA_JOURS = 30;
 /** Fiches demandées à la file : de quoi en garder MAX_PER_RUN après avoir écarté les collectivités. */
 const FILE_DEMANDEE = 200;
 /**
  * Le temps d'un passage. L'hébergeur coupe une tâche de fond à 15 minutes (src/jobs/run.ts, ARCHITECTES_EN_COURS_MS) ; une
  * minute est gardée pour ce qui précède et suit ce passage (la prise de la tâche, l'écriture de son résultat). Une recherche
- * dure au plus DUREE_MAX_RECHERCHE_MS (6 minutes, de la réservation au solde, src/architects/coordonnees.ts) : la dernière
- * recherche part au plus tard 15 − 1 − 6 = 8 minutes après le début du passage, pour être soldée avant la coupure.
+ * dure au plus DUREE_MAX_RECHERCHE_MS (7 minutes depuis la v4.13 : l'étape sans IA, puis de la réservation au solde,
+ * src/architects/coordonnees.ts) : la dernière recherche part au plus tard 15 − 1 − 7 = 7 minutes après le début du
+ * passage, pour être soldée avant la coupure.
  */
 export const COUPURE_MS = 15 * 60_000;
 export const MARGE_MS = 60_000;
@@ -128,8 +137,10 @@ const MAX_REPORTS_PAR_MATIN = 200;
 export const MAX_LETTRES_PAR_MATIN = 300;
 
 export type BilanRecherches = {
-  /** Fiches dont la recherche est partie (réservée et payée), échecs compris. */
+  /** Fiches cherchées (sans IA ou par l'IA), échecs compris. */
   searched: number;
+  /** Dont celles faites sans IA, sans aucun appel payant (0 $) : tout trouvé sur le site, ou l'IA n'est pas partie. */
+  sansIA: number;
   /** E-mails trouvés et enregistrés. */
   found: number;
   /** Téléphones trouvés et enregistrés. */
@@ -158,6 +169,23 @@ export type BilanRecherches = {
   errors: string[];
 };
 
+/** Les fiches, parmi celles données, lues sans IA (ligne « sans_ia ») il y a moins de REVOIR_SANS_IA_JOURS ; une lecture légère. */
+export async function fichesLuesSansIA(admin: Admin, ids: readonly string[]): Promise<Set<string>> {
+  const lues = new Set<string>();
+  const depuis = new Date(Date.now() - REVOIR_SANS_IA_JOURS * 86_400_000).toISOString();
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const { data, error } = await admin
+      .from("architectes_recherches")
+      .select("architect_id")
+      .eq("declenchee_par", "sans_ia")
+      .gte("cherche_le", depuis)
+      .in("architect_id", ids.slice(i, i + CHUNK));
+    if (error) throw new Error(error.message);
+    for (const l of data ?? []) if (l.architect_id) lues.add(l.architect_id);
+  }
+  return lues;
+}
+
 /** Le refus de la base qui arrête tout le passage (le plafond) ; « déjà en cours » et « ne plus contacter » ne valent que pour la fiche. */
 const refusDuPlafond = (r: ResultatRecherche) => r.refus === "plafond_a_zero" || r.refus === "plafond_atteint";
 
@@ -175,7 +203,13 @@ export async function chercherLaFile(
     deps,
     pause = 500,
     surResultat,
+    iaPermise: iaAuDepart = true,
+    dejaLuesSansIA = new Set<string>(),
   }: {
+    /** false : le plafond ne couvre pas une recherche payante ; seule l'étape sans IA est faite. */
+    iaPermise?: boolean;
+    /** Les fiches lues sans IA depuis moins de REVOIR_SANS_IA_JOURS : leur site n'est pas relu. */
+    dejaLuesSansIA?: ReadonlySet<string>;
     declencheePar: Declencheur;
     /** Heure (ms) après laquelle plus aucune recherche ne part. */
     dernierDepart: number;
@@ -185,7 +219,7 @@ export async function chercherLaFile(
   },
 ): Promise<Omit<BilanRecherches, "budgetUsd" | "resteUsd" | "remaining" | "ecartees"> & { tentees: number }> {
   const file = [...ids];
-  const bilan = { searched: 0, found: 0, foundPhone: 0, nothing: 0, failed: 0, filled: 0, searches: 0, spentUsd: 0, tentees: 0, errors: [] as string[], arret: undefined as string | undefined };
+  const bilan = { searched: 0, sansIA: 0, found: 0, foundPhone: 0, nothing: 0, failed: 0, filled: 0, searches: 0, spentUsd: 0, tentees: 0, errors: [] as string[], arret: undefined as string | undefined };
   const arreter = (raison: string) => {
     bilan.arret ??= raison;
     file.length = 0;
@@ -196,31 +230,41 @@ export async function chercherLaFile(
   //   - quand le reste passe sous trois fois le coût au pire, le passage continue avec UNE seule recherche à la fois ;
   //   - le passage ne s'arrête au plafond que lorsqu'une réservation SEULE (rien d'autre en cours) est refusée.
   const pire = coutAuPire();
-  let enCours = 0;
+  // Les recherches RÉSERVÉES sur le plafond et pas encore soldées (v4.13) : seules elles rendront du reste en finissant. Une
+  // recherche qui fait encore son étape sans IA (avant de réserver) ne compte pas : sinon, plafond sous le coût au pire, trois
+  // réservations refusées s'attendaient l'une l'autre sans fin.
+  let reservees = 0;
+  // L'étape sans IA de chaque fiche, gardée le temps du passage (un nouvel essai après un refus du plafond ne la refait pas).
+  const memo: MemoSansIA = new Map();
+  // Après un refus du plafond pour une réservation seule, l'IA s'arrête ; la suite de la file est lue sans IA (gratuit).
+  let iaPermise = iaAuDepart;
   let actifs = Math.max(1, CONCURRENCY);
   let uneParUne = false;
   let attentes: (() => void)[] = [];
-  const uneDeMoins = () => (enCours === 0 ? Promise.resolve() : new Promise<void>((r) => attentes.push(r)));
+  const reveiller = () => {
+    const a = attentes;
+    attentes = [];
+    for (const r of a) r();
+  };
+  const uneDeMoins = () => (reservees === 0 ? Promise.resolve() : new Promise<void>((r) => attentes.push(r)));
   const noterLeReste = (reste: number | undefined) => {
     if (reste !== undefined && Number.isFinite(reste) && reste < 3 * pire) uneParUne = true;
   };
   const chercher = async (id: string) => {
-    enCours++;
-    // Une réservation refusée ne réveille pas les autres attentes (sauf s'il ne reste plus rien en cours) : sinon deux
-    // réservations refusées se relancent l'une l'autre sans pause tant qu'une vraie recherche tourne, à trois requêtes par
-    // tour sur le petit serveur (relecture du 4.12.2026). Seule la fin d'une recherche réellement réservée libère du reste.
-    let refusee = false;
+    // Une réservation refusée ne réveille pas les autres attentes : seule la fin d'une recherche réellement réservée libère
+    // du reste (relecture du 4.12.2026 : sinon deux refusées se relancent sans pause, à trois requêtes par tour).
+    let reservee = false;
+    const surReservation = () => {
+      reservee = true;
+      reservees++;
+    };
     try {
-      const r = await chercherCoordonnees(admin, id, { declencheePar, deps });
-      refusee = Boolean(r.refus);
-      return r;
+      return await chercherCoordonnees(admin, id, { declencheePar, deps, surReservation, iaPermise, memo, sansEtapeSansIA: dejaLuesSansIA.has(id) });
     } finally {
-      enCours--;
-      if (!refusee || enCours === 0) {
-        const a = attentes;
-        attentes = [];
-        for (const r of a) r();
-      }
+      if (reservee) {
+        reservees--;
+        reveiller();
+      } else if (reservees === 0) reveiller();
     }
   };
   const tempsEcoule = () => {
@@ -241,7 +285,7 @@ export async function chercherLaFile(
         let r: ResultatRecherche;
         try {
           r = await chercher(id);
-          while (r.refus === "plafond_atteint" && enCours > 0) {
+          while (r.refus === "plafond_atteint" && reservees > 0) {
             uneParUne = true;
             await uneDeMoins();
             if (tempsEcoule()) break;
@@ -271,14 +315,17 @@ export async function chercherLaFile(
           continue;
         }
         surResultat?.(id, r);
-        if (refusDuPlafond(r)) {
-          // Le plafond refuse : la fiche n'a pas été cherchée, elle reste en tête de file pour le prochain passage.
-          arreter(r.refus === "plafond_a_zero" ? PLAFOND_A_ZERO : PLAFOND_ATTEINT);
-          break;
+        if (refusDuPlafond(r) && iaPermise) {
+          // Le plafond refuse l'IA (réservation seule) : l'IA s'arrête pour ce passage ; la fiche a eu son étape sans IA (notée
+          // sans la marquer « cherchée » : l'IA la reprendra) ; la suite de la file est lue sans IA, gratuitement.
+          iaPermise = false;
+          bilan.arret ??= `${r.refus === "plafond_a_zero" ? PLAFOND_A_ZERO : PLAFOND_ATTEINT} La suite de la file a été lue sans IA (sans coût).`;
         }
-        bilan.tentees++;
+        // Une fiche lue sans IA alors que l'IA n'a pas pu partir reste « en attente » (elle n'est pas marquée cherchée).
+        if (!r.iaPasPartie) bilan.tentees++;
         if (r.skipped) continue;
         bilan.searched++;
+        if (r.sansIA || r.iaPasPartie) bilan.sansIA++;
         bilan.spentUsd += r.coutUsd;
         bilan.searches += r.searches;
         bilan.filled += r.filled;
@@ -303,9 +350,18 @@ export async function chercherLaFile(
  */
 export async function runArchitectsJob(
   admin: Admin,
-  { architectId }: { architectId?: string },
-  options: { deps?: Dependances; pause?: number; maintenant?: () => number } = {},
+  { architectId, complet = false }: { architectId?: string; complet?: boolean },
+  options: { deps?: DependancesCompletes; pause?: number; maintenant?: () => number } = {},
 ) {
+  // « Tout chercher sur ce bureau » (v4.13) : la recherche complète, seulement par ce bouton.
+  if (architectId && complet) {
+    try {
+      return await chercherToutSurLeBureau(admin, architectId, options.deps);
+    } catch (e) {
+      if (e instanceof EchecPaye) return { found: false, foundPhone: false, searches: 0, filled: 0, coutUsd: e.coutUsd, complete: true, skipped: `La recherche a échoué : ${e.message}` };
+      throw e;
+    }
+  }
   if (architectId) {
     try {
       return await chercherCoordonnees(admin, architectId, { force: true, declencheePar: "bouton", deps: options.deps });
@@ -331,19 +387,26 @@ export async function runArchitectsJob(
       reportsRates.push((e as Error).message);
     }
   }
-  if (!options.deps?.demander && !process.env.ANTHROPIC_API_KEY) return { skipped: IA_PAS_BRANCHEE, linked, created, reportes };
+  // L'étape sans IA est gratuite : elle se fait même plafond à 0 ou sans clé de l'IA ; seule l'IA demande le plafond (et la clé).
+  const iaBranchee = Boolean(options.deps?.demander || process.env.ANTHROPIC_API_KEY);
+  const avant = iaBranchee ? await lireBudget(admin) : null;
+  const iaPermise = iaBranchee && (avant === null || (avant.budget_usd > 0 && avant.reste_usd >= coutAuPire()));
 
   const { total, fiches } = await fileDesCoordonnees(admin);
   const { gardees: sansCollectivite, ecartees } = sansCollectivites(fiches);
-  const { gardees, horsMatin } = sansImporteesSansChantier(sansCollectivite);
+  const { gardees: cherchables, horsMatin } = sansImporteesSansChantier(sansCollectivite);
+  const dejaLuesSansIA = await fichesLuesSansIA(admin, cherchables.map((f) => f.id));
+  // Sans IA possible, une fiche déjà lue sans IA récemment ne donnerait rien de neuf : le matin en lit d'autres.
+  const gardees = iaPermise ? cherchables : cherchables.filter((f) => !dejaLuesSansIA.has(f.id));
   const r = await chercherLaFile(
     admin,
     gardees.slice(0, MAX_PER_RUN).map((f) => f.id),
-    { declencheePar: "matin", dernierDepart, deps: options.deps, pause: options.pause },
+    { declencheePar: "matin", dernierDepart, deps: options.deps, pause: options.pause, iaPermise, dejaLuesSansIA },
   );
   const apres: Budget | null = await lireBudget(admin);
   const bilan: BilanRecherches = {
     searched: r.searched,
+    sansIA: r.sansIA,
     found: r.found,
     foundPhone: r.foundPhone,
     nothing: r.nothing,
@@ -359,7 +422,7 @@ export async function runArchitectsJob(
     remaining: Math.max(0, (fiches.length >= FILE_DEMANDEE ? await compterEnAttente(admin).catch(() => null) : null) ?? total - ecartees - horsMatin - r.tentees),
     ecartees,
     horsMatin,
-    ...(r.arret ? { arret: r.arret } : {}),
+    ...(r.arret ? { arret: r.arret } : !iaBranchee ? { arret: `${IA_PAS_BRANCHEE} Les fiches ont été lues sans IA (sans coût).` } : !iaPermise ? { arret: `${avant && avant.budget_usd <= 0 ? PLAFOND_A_ZERO : PLAFOND_ATTEINT} Les fiches ont été lues sans IA (sans coût).` } : {}),
     errors: [...reportsRates, ...r.errors].slice(0, 5),
   };
   return { linked, created, reportes, ...bilan };

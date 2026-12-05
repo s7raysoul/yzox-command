@@ -1,4 +1,4 @@
-import { Building2, CircleHelp, MailSearch, MailX, MapPin, Plus, SearchX, UserPlus, UserRound } from "lucide-react";
+import { Building2, CircleHelp, ListChecks, MailSearch, MailX, MapPin, Plus, SearchX, UserPlus, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { nomDuCanton, SOURCE_DES_CANTONS } from "@/architects/cantons";
@@ -75,7 +75,11 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
   // Au retour d'une fiche, l'adresse dit combien de fiches étaient montrées (« Voir la suite ») : une seule lecture les relit.
   const montres = lireNombreMontre(parametres);
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.rpc("architectes_chercher", argumentsDeRecherche(f, 0, montres));
+  // Une seule lecture lourde (architectes_chercher) ; à côté, un compte léger de la table des propositions (index partiel).
+  const [{ data, error }, { count: aVerifier }] = await Promise.all([
+    supabase.rpc("architectes_chercher", argumentsDeRecherche(f, 0, montres)),
+    supabase.from("architectes_propositions").select("id", { count: "exact", head: true }).eq("etat", "a_verifier"),
+  ]);
   if (error) throw new Error(`Architectes : lecture impossible : ${error.message}`);
   const r = lireReponseChercher(data);
   const pastilles = pastillesDesCantons(r.parCanton, f.canton);
@@ -146,6 +150,13 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
       </RangeeFiltres>
       <PastillePriseVisible rangee="Affichage" cle={`${f.nature}-${f.aLaMain}-${f.duRegistre}-${f.nePlusContacter}-${f.tri}`} />
 
+      {/* Les coordonnées trouvées mais pas confirmées (20261213100000) : le patron décide, fiche par fiche. */}
+      {(aVerifier ?? 0) > 0 && (
+        <BoutonLien href="/architectes/a-verifier" variante="secondaire" taille="compacte" icone={ListChecks} className="max-lg:w-full">
+          {formatCount(aVerifier ?? 0)} {(aVerifier ?? 0) > 1 ? "coordonnées trouvées, à vérifier" : "coordonnée trouvée, à vérifier"}
+        </BoutonLien>
+      )}
+
       {f.canton === "sans" && r.total > 0 && (
         <Avis ton="neutre" annonce={false}>
           Le canton se déduit de l&apos;adresse. Quand elle manque ou ne suffit pas, ouvrez la fiche et choisissez son canton.
@@ -200,9 +211,9 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
       <Carte titre="Coordonnées qui manquent">
         <div className="space-y-3 px-[18px] pb-3">
           <p className="text-courant text-encre-2">
-            L&apos;IA cherche l&apos;e-mail et le téléphone des bureaux et des personnes à qui il en manque, sur leur site ou dans un annuaire professionnel,
-            et vérifie chaque coordonnée sur la page d&apos;où elle vient. Elle le fait chaque matin, dans la limite du plafond fixé dans les Réglages ; vous
-            pouvez aussi la lancer maintenant. Une fiche venue du registre du commerce n&apos;est cherchée que si un chantier la cite : sinon, utilisez le bouton de sa fiche.
+            Chaque matin, l&apos;application lit d&apos;abord le site des bureaux à qui il manque l&apos;e-mail ou le téléphone, sans IA et sans coût ;
+            puis l&apos;IA cherche ce qui manque encore, sur leur site ou dans un annuaire professionnel, dans la limite du plafond fixé dans les Réglages.
+            Chaque coordonnée est vérifiée sur la page d&apos;où elle vient ; ce qui reste douteux est montré « à vérifier ». Vous pouvez aussi lancer la recherche maintenant. Une fiche venue du registre du commerce n&apos;est cherchée que si un chantier la cite : sinon, utilisez le bouton de sa fiche.
           </p>
           <BoutonTache start={startArchitects} label="Chercher les coordonnées maintenant" enCoursLabel="Recherche sur le web…" aide="En arrière-plan : quelques minutes." icone={<MailSearch aria-hidden />} />
           <p className="text-second text-encre-2">Deux bureaux au même nom dans des localités différentes partagent une page : corrigez-la au besoin.</p>
