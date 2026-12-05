@@ -552,7 +552,7 @@ test("consigne : la Feuille officielle seule comme source officielle du registre
 
 test("plafond : la phrase dit ce qui reste ce mois, pas le plafond réglé ; à 0, elle ne parle pas de « votre plafond »", () => {
   assert.equal(phrasePlafondComplet({ resteUsd: 1.2, plafondUsd: 5, reserveUsd: 2.484 }), "il reste 1,20 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,48 $.");
-  assert.equal(phrasePlafondComplet({ resteUsd: 0, plafondUsd: 0, reserveUsd: 2.484 }), "le plafond du mois est à 0 $ ; la recherche complète par l'IA demande jusqu'à 2,48 $.");
+  assert.equal(phrasePlafondComplet({ resteUsd: 0, plafondUsd: 0, reserveUsd: 2.484 }), "le plafond du mois est à 0 $ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé.");
 });
 
 test("plafond réglé mais reste du mois insuffisant : le message dit le reste et le plafond", async () => {
@@ -647,4 +647,38 @@ test("I3 carte : la faillite dite telle qu'elle est publiée ; un état inconnu 
   assert.match(prudent, /Faillite : <\/span><span>une publication du 20 novembre 2026, à lire/);
   assert.doesNotMatch(prudent, /En faillite/);
   assert.ok(prudent.includes(U));
+});
+
+test("mineur 2 : bureau vaudois, la ligne de l'extrait vaudois ne fait pas disparaître celle de l'IA sur le registre", async () => {
+  const b = fauxClient({ architects: [fiche({ canton: "VD", address: "Chemin de l'Essai 2, 1000 Lausanne" })] }, { budgetUsd: 5 });
+  const { d } = depsQuiNote(rapport({ non_trouve: ["Registre du commerce : aucune publication à la Feuille officielle depuis 2018"] }), { localites: new Set(["lausanne"]), feuilleOfficielle: async () => FOSC_ESSAI });
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+  assert.deepEqual(lu?.nonTrouve, [EXTRAIT_VAUDOIS_PAS_OUVERT, "Registre du commerce : aucune publication à la Feuille officielle depuis 2018"]);
+});
+
+test("mineur 4 : un dossier gratuit identique n'est pas réécrit, mais sa date suit", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
+  const d = { ...deps(rapport()), feuilleOfficielle: async () => FOSC_ESSAI };
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  b.tables.architectes_dossiers![0].cherche_le = "2026-11-01T08:00:00.000Z";
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal(b.tables.architectes_dossiers?.length, 1);
+  assert.ok(String(b.tables.architectes_dossiers![0].cherche_le) > "2026-12-01", "la date est celle de la relecture");
+});
+
+test("mineur 6 : plafond à 0, le message de retour parle du plafond (le bouton montre alors « Régler le plafond »)", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
+  const r = await chercherToutSurLeBureau(b.client, "a1", deps(rapport()));
+  const phrase = phraseRechercheUneFiche(r);
+  assert.match(phrase, /le plafond du mois est à 0 \$ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé/);
+  assert.doesNotMatch(phrase, /jusqu'à 2,48 \$/);
+  assert.match(phrase, /plafond/i, "le lien « Régler le plafond » du bouton s'affiche sur ce mot");
+});
+
+test("mineur 8 : « Pas trouvé », le sujet d'une ancienne ligne (avant le premier « : », moins de 40 caractères) est en gras", () => {
+  const d = dossierLu({ version: 1, registre: {}, bureau: {}, nonTrouve: ["Taille du bureau : non publiée.", `${"x".repeat(45)} : trop long pour un sujet`] })!;
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier: d, le: "2026-12-04T10:00:00Z", coutUsd: 0.3 }, gratuit: null }));
+  assert.match(html, /<span class="font-semibold">Taille du bureau : <\/span>non publiée\./);
+  assert.doesNotMatch(html, /font-semibold">x{45}/);
 });

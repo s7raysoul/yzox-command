@@ -21,6 +21,7 @@ export function BoutonTache({
   large = false,
   suiviBorne = false,
   className,
+  lienPlafond = null,
 }: {
   start: () => Promise<JobStart>;
   label: string;
@@ -38,6 +39,8 @@ export function BoutonTache({
   /** Le suivi s'espace et s'arrête toujours (la recherche des coordonnées relancée d'une fiche) ; sinon, comme avant. */
   suiviBorne?: boolean;
   className?: string;
+  /** Un lien montré sous le résultat quand celui-ci parle du plafond (« Régler le plafond ») ; null : aucun. */
+  lienPlafond?: string | null;
 }) {
   const { run, running, message, error } = useJob(undefined, { borne: suiviBorne });
   const note = running ? aide : (error ?? message);
@@ -51,6 +54,11 @@ export function BoutonTache({
       <p role={!running && error ? "alert" : "status"} className={cn("px-1 text-second", !note && "sr-only", running ? "text-encre-2" : error ? "font-semibold text-erreur" : "font-semibold text-action-texte")}>
         {note}
       </p>
+      {!running && lienPlafond && message && /plafond/i.test(message) && (
+        <a href={lienPlafond} className="px-1 text-second font-bold text-action-texte underline">
+          Régler le plafond
+        </a>
+      )}
     </div>
   );
 }

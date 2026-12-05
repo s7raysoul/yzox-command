@@ -1,4 +1,4 @@
-import { SUJETS_NON_TROUVE, type Dossier, type EssaisDuRegistre, type FeuilleDuDossier } from "@/architects/dossier";
+import { type Dossier, type EssaisDuRegistre, type FeuilleDuDossier } from "@/architects/dossier";
 import { dollars } from "@/architects/phrases";
 import { longDate } from "@/lib/format";
 
@@ -109,13 +109,14 @@ export function phrasesDesEssais(e: EssaisDuRegistre | null | undefined): string
 
 /** Une ligne « Pas trouvé » : le sujet en gras s'il est reconnu (« Réalisations : pas de page projets »). */
 function LigneNonTrouve({ t }: { t: string }) {
-  const i = t.indexOf(" : ");
-  const sujet = i > 0 ? t.slice(0, i) : "";
-  if (!(SUJETS_NON_TROUVE as readonly string[]).includes(sujet)) return <li className="text-courant text-encre [overflow-wrap:anywhere]">{t}</li>;
+  // Le sujet : ce qui précède le premier « : », s'il est court (moins de 40 caractères) ; une ligne d'un ancien dossier aussi.
+  const i = t.indexOf(":");
+  const sujet = i > 0 && i < 40 ? t.slice(0, i).trim() : "";
+  if (!sujet) return <li className="text-courant text-encre [overflow-wrap:anywhere]">{t}</li>;
   return (
     <li className="text-courant text-encre [overflow-wrap:anywhere]">
       <span className="font-semibold">{sujet} : </span>
-      {t.slice(i + 3)}
+      {t.slice(i + 1).trim()}
     </li>
   );
 }

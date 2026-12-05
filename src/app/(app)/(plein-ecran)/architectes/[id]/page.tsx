@@ -224,6 +224,9 @@ export default async function ArchitectPage({
   const autres = projets.filter((p) => !enqueteEnCours(p, aujourdhui));
   // L'adresse dit « echec » (la tâche n'a pas pu partir) : la phrase d'échec et le bouton se montrent toujours.
   const parQui = derniere?.[0]?.declenchee_par ?? null;
+  // La dernière recherche, quelle qu'elle soit (une lecture gratuite du jour compte aussi) : la plus récente de la date posée sur
+  // la fiche et de la dernière recherche aboutie du registre.
+  const derniereLe = [architect.email_checked_at, derniere?.[0]?.cherche_le].filter((x): x is string => Boolean(x)).sort().at(-1) ?? null;
   // Un essai sans IA (v4.13) qui n'a pas marqué la fiche « cherchée » (l'IA n'est pas partie) : la fiche le dit, sans « Jamais cherché ».
   const essaiSansIA =
     !architect.email_checked_at && derniere?.[0]?.declenchee_par === "sans_ia" && derniere[0].cherche_le
@@ -387,7 +390,7 @@ export default async function ArchitectPage({
           )}
           <div className="flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start">
             {/* Marquée : ses coordonnées ne se cherchent plus. Le seul bouton de recherche : « Tout chercher » (v4.13). */}
-            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} ceci={ceci} dejaCherche={Boolean(dossierComplet)} completRecente={rechercheCompleteRecente(dossierComplet?.le)} reserve={pireComplet} pasUnBureau={nature !== "bureau"} plafond={plafondAZero ? "zero" : plafondCourt ? "court" : "ok"} />}
+            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} ceci={ceci} dejaCherche={Boolean(dossierComplet)} completRecente={rechercheCompleteRecente(dossierComplet?.le)} reserve={pireComplet} pasUnBureau={nature !== "bureau"} plafond={plafondAZero ? "zero" : plafondCourt ? "court" : "ok"} reglerLePlafond={reglerLePlafond} />}
             <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
             {/* Chercher soi-même : une recherche Google ouverte dans votre navigateur (l'application n'interroge pas Google). */}
             {!marque && (
@@ -397,8 +400,8 @@ export default async function ArchitectPage({
               </a>
             )}
           </div>
-          {architect.email && architect.email_checked_at && (
-            <p className="px-[18px] pb-2 text-second text-encre-2">{phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui, "Dernière recherche de l’e-mail")}.</p>
+          {architect.email && derniereLe && (
+            <p className="px-[18px] pb-2 text-second text-encre-2">{phraseDerniereRecherche(relativeDateTime(derniereLe), parQui, "Dernière recherche de l’e-mail")}.</p>
           )}
         </Carte>
 

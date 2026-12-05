@@ -26,6 +26,7 @@ export function FindButton({
   reserve = null,
   pasUnBureau = false,
   plafond = "ok",
+  reglerLePlafond = null,
 }: {
   architectId: string;
   hasEmail: boolean;
@@ -45,6 +46,8 @@ export function FindButton({
   pasUnBureau?: boolean;
   /** Le plafond du mois : réglé et suffisant (« ok »), à 0 (« zero »), ou ce qui reste ne couvre pas une recherche complète (« court »). */
   plafond?: "ok" | "zero" | "court";
+  /** L'adresse des Réglages du plafond (retour à la fiche) : un lien sous un résultat qui parle du plafond. */
+  reglerLePlafond?: string | null;
 }) {
   const [arme, setArme] = useState(false);
   const aide = pasUnBureau
@@ -76,6 +79,7 @@ export function FindButton({
         icone={<Search aria-hidden />}
         variante={variante}
         suiviBorne={borne}
+        lienPlafond={pasUnBureau ? null : reglerLePlafond}
         large
         className="sm:[&>button]:w-auto"
       />

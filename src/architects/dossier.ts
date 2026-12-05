@@ -586,7 +586,8 @@ export type DependancesCompletes = Dependances & {
 };
 
 /** Pour un bureau vaudois : l'extrait cantonal n'est pas ouvert (prestations.vd.ch : on n'y touche jamais). */
-export const EXTRAIT_VAUDOIS_PAS_OUVERT = "Registre du commerce : l'extrait cantonal vaudois n'est pas ouvert (prestations.vd.ch n'est jamais lu).";
+// Un sujet à part (« Extrait vaudois ») : la ligne de l'IA sur le registre n'est pas écartée au dédoublonnage par sujet.
+export const EXTRAIT_VAUDOIS_PAS_OUVERT = "Extrait vaudois : l'extrait cantonal du registre n'est pas ouvert (prestations.vd.ch n'est jamais lu).";
 
 /** Ce que la Feuille officielle a donné, pour la consigne (textes déjà sans origine ni domicile). */
 function lignesDeLaFosc(fosc: LectureFosc | null, ide: string | null | undefined): string[] {
@@ -641,11 +642,11 @@ const usd = (n: number) => `${(Math.round(n * 100) / 100).toFixed(2).replace("."
 
 /**
  * Ce que le plafond permet pour une recherche complète, en une phrase (fiche, avant l'appui ; message après un refus) :
- *   - plafond à 0 : « Le plafond du mois est à 0 $ : la recherche complète par l'IA demande jusqu'à 2,48 $. » ;
+ *   - plafond à 0 : « Le plafond du mois est à 0 $ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé. » ;
  *   - reste insuffisant : « Il reste 1,20 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,48 $. »
  */
 export function phrasePlafondComplet({ resteUsd, plafondUsd, reserveUsd }: { resteUsd: number; plafondUsd: number; reserveUsd: number }): string {
-  if (!(plafondUsd > 0)) return `le plafond du mois est à 0 $ ; la recherche complète par l'IA demande jusqu'à ${usd(reserveUsd)}.`;
+  if (!(plafondUsd > 0)) return "le plafond du mois est à 0 $ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé.";
   return `il reste ${usd(Math.max(0, resteUsd))} ce mois sur un plafond de ${usd(plafondUsd)} : la recherche complète demande jusqu'à ${usd(reserveUsd)}.`;
 }
 
@@ -715,13 +716,17 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
     // Le même dossier gratuit que le dernier : rien de nouveau n'est écrit (cinq appuis refusés n'empilent pas cinq dossiers).
     const { data: dernier } = await admin
       .from("architectes_dossiers")
-      .select("rapport")
+      .select("id, rapport")
       .eq("architect_id", architectId)
       .is("recherche_id", null)
       .order("cherche_le", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (dernier && JSON.stringify(dossierLu(dernier.rapport)) === JSON.stringify(dossierLu(gratuit))) return;
+    if (dernier && JSON.stringify(dossierLu(dernier.rapport)) === JSON.stringify(dossierLu(gratuit))) {
+      // Rien de nouveau : le contenu n'est pas réécrit, seule sa date suit (la carte dit « Site lu sans IA le » d'aujourd'hui).
+      await admin.from("architectes_dossiers").update({ cherche_le: new Date().toISOString() }).eq("id", dernier.id);
+      return;
+    }
     await garderDossier(admin, architectId, rechercheId, 0, gratuit);
   };
 
