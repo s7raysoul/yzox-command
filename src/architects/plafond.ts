@@ -75,13 +75,22 @@ export function debutDuMoisAZurich(maintenant = new Date()): Date {
 }
 
 /**
- * Ce qui reste du plafond ce mois (dollars), par une lecture LÉGÈRE (clé de service, index sur la date) : la somme des coûts
- * du registre des recherches depuis le début du mois, réservations en cours comprises, comme coordonnees_budget() (qui est une
- * lecture lourde). null si illisible.
+ * Ce qui reste du plafond ce mois (dollars), par une lecture LÉGÈRE (clé de service, index sur la date
+ * architectes_recherches_date_idx) : la somme des coûts du registre des recherches depuis le début du mois, réservations en
+ * cours comprises, comme coordonnees_budget() (qui est une lecture lourde). Seules les lignes à plus de 0 $ sont rendues (une
+ * recherche payante par ligne : bien moins que la limite de 1 000 lignes de l'API). 1 000 lignes rendues : la limite est
+ * peut-être atteinte, le reste n'est pas sûr : null. null si illisible.
  */
 export async function resteDuMois(admin: SupabaseClient<Database>, plafondUsd: number, maintenant = new Date()): Promise<number | null> {
-  const { data, error } = await admin.from("architectes_recherches").select("cout_usd").gte("cherche_le", debutDuMoisAZurich(maintenant).toISOString()).limit(5000);
-  if (error || !data) return null;
+  // Seulement les lignes qui coûtent : les recherches soldées payantes et les réservations en cours (leur coût au pire est dans
+  // cout_usd) ; les lignes « session » et « sans_ia » (0 $) ne comptent pas et rempliraient la limite de 1 000 lignes de l'API.
+  const { data, error } = await admin
+    .from("architectes_recherches")
+    .select("cout_usd")
+    .gte("cherche_le", debutDuMoisAZurich(maintenant).toISOString())
+    .gt("cout_usd", 0)
+    .limit(1000);
+  if (error || !data || data.length >= 1000) return null;
   const depense = data.reduce((s, r) => s + (Number((r as { cout_usd?: unknown }).cout_usd) || 0), 0);
   return Math.max(0, Math.round((plafondUsd - depense) * 1e4) / 1e4);
 }
