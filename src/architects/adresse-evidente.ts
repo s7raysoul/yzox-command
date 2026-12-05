@@ -23,7 +23,7 @@ import { isEmail } from "@/lib/validation";
 import type { CoordonneeGardee, FichePrete, Refusee } from "./coordonnees";
 import { code } from "./motifs";
 import { localityOf, searchKey } from "./normalize";
-import { PRENOMS, adresseDuDomaineDuBureau, estLeSiteDuBureau, examinerLaPage, localiteSurLaPage, motsSignificatifs, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
+import { PRENOMS, adresseDuDomaineDuBureau, estLeSiteDuBureau, motDeMetier, examinerLaPage, localiteSurLaPage, motsSignificatifs, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
 import { isSafePublicUrl } from "./safe-url";
 import { sourceInterdite } from "./sites-interdits";
 import { estUnMobile, telephoneEnregistre, telephoneSuisse } from "./telephone";
@@ -215,26 +215,34 @@ export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
   const tous = searchKey(nom)
     .split(" ")
     .filter((m) => m && !LIAISONS.has(m));
-  // Le nom d'une personne dans le nom du bureau (« Prénom Nom Société ») : le prénom est retiré de toutes les étiquettes, et
-  // aucune adresse n'est faite seulement du nom de la personne (« prenom.ch », « prenomnom.ch », « nom.ch »). Un prénom en
-  // dernier mot (« Atelier Martin ») est un nom de famille : gardé.
-  const prenoms = new Set<string>();
-  const personne = new Set<string>();
+  // Le nom d'une personne dans le nom du bureau (quatrième relecture) :
+  //   - les mots « propres » du nom : hors mots de métier et mots communs (« architecte », « atelier », « bureau »…) ;
+  //   - s'il n'en reste qu'un prénom, ou deux mots de lettres seules (un prénom et un nom possibles, dans un ordre ou l'autre :
+  //     « Kevin Exemplo Architecte », « Exemplo Luc architecte »), AUCUNE adresse n'est devinée (la fiche garde « Voir sur
+  //     Google ») ;
+  //   - un prénom connu est retiré de toutes les étiquettes, et ses voisins sont des noms de personne : aucune étiquette n'est
+  //     faite que de noms de personne ;
+  //   - jamais d'adresse d'un seul mot, sauf si le nom n'a qu'un mot propre et que ce n'est pas un prénom (« Zorglub Architectes »).
+  const propres = tous.filter((m) => !motDeMetier(m));
+  if (propres.length === 0) return [];
+  if (propres.length === 1 && PRENOMS.has(propres[0])) return [];
+  if (propres.length === 2 && propres.every((m) => /^[a-z]+(?:-[a-z]+)?$/.test(m))) return [];
+  const prenoms = new Set(propres.filter((m) => PRENOMS.has(m)));
+  const personne = new Set<string>(prenoms);
   tous.forEach((m, i) => {
-    if (PRENOMS.has(m) && i < tous.length - 1) {
-      prenoms.add(m);
-      personne.add(tous[i + 1]);
-    }
+    if (!prenoms.has(m)) return;
+    for (const voisin of [tous[i - 1], tous[i + 1]]) if (voisin && !motDeMetier(voisin)) personne.add(voisin);
   });
   const mots = tous.filter((m) => !prenoms.has(m));
   const distinctifs = motsSignificatifs(nom).filter((m) => !LIAISONS.has(m) && !prenoms.has(m));
-  const queLaPersonne = (ms: string[]) => ms.length === 0 || ms.every((m) => personne.has(m));
+  const queLaPersonne = (ms: string[]) => ms.length === 0 || ms.every((m) => personne.has(m) || motDeMetier(m));
+  const seul = propres.length === 1 ? (distinctifs.find((m) => m.length >= 4 && !personne.has(m)) ?? "") : "";
   const etiquettes = [
     queLaPersonne(mots) ? "" : mots.join(""),
     queLaPersonne(mots) ? "" : mots.join("-"),
-    queLaPersonne(distinctifs) ? "" : distinctifs.join(""),
-    queLaPersonne(distinctifs) ? "" : distinctifs.join("-"),
-    distinctifs.find((m) => m.length >= 4 && !personne.has(m)) ?? "",
+    queLaPersonne(distinctifs) || distinctifs.length < 2 ? "" : distinctifs.join(""),
+    queLaPersonne(distinctifs) || distinctifs.length < 2 ? "" : distinctifs.join("-"),
+    seul,
   ];
   const vues = new Set<string>();
   const uniques = etiquettes.filter((e) => e.length >= 3 && ETIQUETTE.test(e) && !vues.has(e) && vues.add(e));

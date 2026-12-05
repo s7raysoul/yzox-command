@@ -309,6 +309,19 @@ test("adresses évidentes : jamais faites du seul nom d'une personne ; le préno
   assert.ok(a.includes("https://www.zorglub-batisseurs.ch/") || a.includes("https://www.zorglubbatisseurs.ch/"));
   // Seulement un prénom et un nom : aucune adresse.
   assert.deepEqual(adressesEvidentes("Pierre Zorglub", bureau), []);
-  // Un prénom en dernier mot est un nom de famille (« Atelier Martin ») : gardé.
-  assert.ok(adressesEvidentes("Zorglub Martin Sàrl", bureau).some((u) => u.includes("martin")));
+});
+
+test("I4 : aucune adresse quand le nom n'est qu'un prénom et un nom possibles ; jamais d'adresse d'un seul mot de personne", () => {
+  // Un prénom et un nom, dans un ordre ou l'autre, avec ou sans mot de métier : aucune adresse (la fiche garde « Voir sur Google »).
+  for (const nom of ["Kevin Exemplo Architecte", "Exemplo Jean", "Exemplo Luc architecte", "Zorglub Martin Sàrl", "Atelier Martin", "Jean Exemplo Architectes SA"]) {
+    assert.deepEqual(adressesEvidentes(nom, bureau), [], nom);
+  }
+  // « Prénom Nom Entreprise SA » : ni « prenom.ch », ni « prenom-nom-entreprise.ch », ni le seul nom ; jamais un seul mot.
+  const a = adressesEvidentes("Pierre Zorglub Quidamex SA", bureau);
+  for (const u of a) {
+    assert.ok(!u.includes("pierre"), u);
+    assert.ok(!/^https:\/\/www\.(?:zorglub|quidamex)\.(?:ch|com)\/$/.test(u), `un seul mot : ${u}`);
+  }
+  // Un seul mot propre, pas un prénom : l'adresse d'un mot reste (« Zorglub Architectes Sàrl » → zorglub.ch).
+  assert.ok(adressesEvidentes("Zorglub Architectes Sàrl", bureau).includes("https://www.zorglub.ch/"));
 });

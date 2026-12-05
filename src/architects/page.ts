@@ -320,6 +320,12 @@ const AUTRES_METIERS = new Set([
   "chantier", "materiaux", "bois", "piscine", "piscines",
 ]);
 
+/** Un mot de métier ou un mot commun d'un nom de bureau (« architecte », « atelier », « bureau », « design »…) ; un prénom n'en est jamais un (« Pierre »). */
+export function motDeMetier(m: string): boolean {
+  return (NON_DISTINCTIFS.has(m) || AUTRES_METIERS.has(m)) && !PRENOMS.has(m);
+}
+
+
 /** L'hôte d'une adresse, sans « www. » ; null si illisible. */
 function hote(url: string | null | undefined): string | null {
   if (!url) return null;
