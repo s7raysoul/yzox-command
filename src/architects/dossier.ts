@@ -67,7 +67,7 @@ import { localityOf, searchKey } from "./normalize";
 import { FORME_INDIVIDUELLE, adresseDeLEntreprise, butParUid, chercherAuRegistre, entrepriseParUid, nomSansMention, uidLisible, type Dependances as DependancesRegistre } from "./registre";
 import { isSafePublicUrl } from "./safe-url";
 import { sourceInterdite } from "./sites-interdits";
-import { lireLaFosc, type LectureFosc } from "./fosc";
+import { lireLaFosc, type EtatFaillite, type LectureFosc } from "./fosc";
 import { morceauxDeFonction, nomDePersonne } from "./personnes-registre";
 import { sansOrigineNiDomicile, textePrive } from "./texte-prive";
 
@@ -306,7 +306,8 @@ export type FeuilleDuDossier = {
   capital: { valeur: string; date: string; url: string } | null;
   inscription: { date: string; journal: string; url: string } | null;
   radiation: { date: string; url: string } | null;
-  faillite: { date: string; url: string } | null;
+  /** Le dernier événement de faillite, dit tel quel ; sans état connu (ancien dossier) : « à lire ». */
+  faillite: { date: string; url: string; etat: EtatFaillite } | null;
 };
 
 /**
@@ -597,7 +598,7 @@ function lignesDeLaFosc(fosc: LectureFosc | null, ide: string | null | undefined
     fosc.capital ? `- Capital : ${fosc.capital.valeur} (publication du ${fosc.capital.date})` : "",
     fosc.inscription ? `- Inscription au registre : ${fosc.inscription.journal}` : "",
     fosc.radiation ? `- Radiée : publication du ${fosc.radiation.date}` : "",
-    fosc.faillite ? `- En faillite : publication du ${fosc.faillite.date}` : "",
+    fosc.faillite ? `- Faillite (${{ prononcee: "prononcée", revoquee: "révoquée", suspendue: "procédure suspendue faute d'actif", cloturee: "procédure clôturée", a_lire: "publication à lire" }[fosc.faillite.etat]}) : publication du ${fosc.faillite.date}` : "",
     ...fosc.publications.map((x) => `- Publication du ${x.date} (${x.genre}), source ${x.url} : ${x.texte || "(texte retiré : données privées)"}`),
   ].filter(Boolean);
 }
@@ -900,7 +901,7 @@ function feuilleLue(v: unknown): FeuilleDuDossier | null {
     capital: c && valeur ? { valeur, date: c.date, url: c.url } : null,
     inscription: i ? { date: i.date, journal: dateIso(i.o.journal) ?? i.date, url: i.url } : null,
     radiation: r ? { date: r.date, url: r.url } : null,
-    faillite: fa ? { date: fa.date, url: fa.url } : null,
+    faillite: fa ? { date: fa.date, url: fa.url, etat: (["prononcee", "revoquee", "suspendue", "cloturee", "a_lire"] as const).find((x) => x === fa.o.etat) ?? "a_lire" } : null,
   };
 }
 

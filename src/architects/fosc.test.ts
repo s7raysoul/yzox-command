@@ -120,7 +120,7 @@ test("FOSC : « aucune » (le service répond, rien depuis 2018) se distingue de
   assert.equal(jamais.vues.length, 0);
 });
 
-test("FOSC : radiation et faillite repérées (une révocation plus récente lève la faillite)", async () => {
+test("FOSC : radiation et faillite repérées (une révocation plus récente remplace la faillite)", async () => {
   const ID_RAD = "44444444-4444-4444-8444-444444444444";
   const faillite = (id: string, date: string, champ: string) =>
     publication({ id, sous: "HR02", date, journal: date, texte: "Zorglub Architectes Sàrl, à Fribourg." }).replace("</content>", `<transaction><update><changements><statusChanged><bankruptcy><${champ}>true</${champ}></bankruptcy></statusChanged></changements></update></transaction></content>`);
@@ -131,12 +131,57 @@ test("FOSC : radiation et faillite repérées (une révocation plus récente lè
   });
   const r = await lireLaFosc(IDE, { fetch: s.fetch });
   assert.deepEqual(r?.radiation, { date: "2025-06-01", url: `${FOSC_API}/${ID_RAD}/xml` });
-  assert.deepEqual(r?.faillite, { date: "2024-05-02", url: `${FOSC_API}/${ID_MODIF}/xml` });
+  assert.deepEqual(r?.faillite, { date: "2024-05-02", url: `${FOSC_API}/${ID_MODIF}/xml`, etat: "prononcee" });
   const levee = service({
     [`${FOSC_API}/xml?`]: liste([{ id: ID_INSCR, sous: "HR02", date: "2025-01-10" }, { id: ID_MODIF, sous: "HR02", date: "2024-05-02" }]),
     [`${FOSC_API}/${ID_INSCR}/xml`]: faillite(ID_INSCR, "2025-01-10", "revocation"),
     [`${FOSC_API}/${ID_MODIF}/xml`]: faillite(ID_MODIF, "2024-05-02", "dissolution"),
   });
-  assert.equal((await lireLaFosc(IDE, { fetch: levee.fetch }))?.faillite, null);
+  assert.equal((await lireLaFosc(IDE, { fetch: levee.fetch }))?.faillite?.etat, "revoquee");
 });
 
+
+// I3 : la structure des vraies publications de faillite (relevée le 4.12.2026 sur trois publications de la Feuille officielle :
+// une faillite prononcée, un jugement de faillite annulé, une procédure suspendue faute d'actif). Seule la structure est gardée ;
+// raison sociale inventée, aucune personne.
+const PUBLICATION_FAILLITE = (champ: string | null, texte: string) => `<?xml version='1.0' encoding='UTF-8'?>
+<HR02:publication xmlns:HR02="https://shab.ch/shab/HR02-export">
+<meta><id>${ID_MODIF}</id><rubric>HR</rubric><subRubric>HR02</subRubric><publicationDate>2026-11-20</publicationDate></meta>
+<content>
+  <journalDate>2026-11-17</journalDate>
+  <publicationText>${texte}</publicationText>
+  <commonsNew><company><name>Quidam Bâtisseurs SA</name><uid>${IDE}</uid><seat>Bulle</seat></company></commonsNew>
+  <commonsActual><company><name>Quidam Bâtisseurs SA</name><uid>${IDE}</uid><seat>Bulle</seat></company></commonsActual>
+  <transaction><update><changements>
+    <others>false</others><nameChanged>false</nameChanged>
+    <statusChanged>
+      <bankruptcy>${["dissolution", "dismissal", "revocation", "cancellation", "summary"].map((c) => `<${c}>${c === champ}</${c}>`).join("")}</bankruptcy>
+      <liquidation><dissolution><nonExceptional>false</nonExceptional></dissolution><revocation>false</revocation></liquidation>
+    </statusChanged>
+  </changements></update></transaction>
+</content>
+</HR02:publication>`;
+
+test("I3 faillite, par la structure des vraies publications : prononcée, révoquée, suspendue", () => {
+  const etat = (champ: string | null, texte: string) => publicationLue(PUBLICATION_FAILLITE(champ, texte), IDE, "u")?.faillite;
+  assert.equal(etat("dissolution", "Quidam Bâtisseurs SA, à Bulle. La société est dissoute par suite de faillite prononcée par jugement du 10.11.2026."), "prononcee");
+  assert.equal(etat("revocation", "Quidam Bâtisseurs SA, à Bulle. Le tribunal a annulé le jugement déclaratif de faillite. De ce fait, la dissolution de la société est révoquée."), "revoquee");
+  assert.equal(etat("dismissal", "Quidam Bâtisseurs SA, à Bulle. La procédure de faillite a été suspendue faute d'actif par jugement du 21.09.2026."), "suspendue");
+});
+
+test("I3 faillite, sans la structure : le texte « révoquée », « suspendue », « clôturée » passe avant « prononcée »", () => {
+  const etat = (texte: string) => publicationLue(PUBLICATION_FAILLITE(null, texte), IDE, "u")?.faillite;
+  assert.equal(etat("La faillite prononcée le 10.11.2026 a été révoquée."), "revoquee");
+  assert.equal(etat("La procédure de faillite ouverte le 10.11.2026 a été suspendue faute d'actif."), "suspendue");
+  assert.equal(etat("Das Konkursverfahren wurde mangels Aktiven eingestellt."), "suspendue");
+  assert.equal(etat("La procédure de faillite ayant été clôturée, la société est radiée d'office."), "cloturee");
+  assert.equal(etat("La société est dissoute par suite de faillite prononcée par jugement du 10.11.2026."), "prononcee");
+  assert.equal(etat("Faillite : voir la publication du tribunal."), "a_lire");
+  assert.equal(etat("Modification des statuts."), null);
+});
+
+test("mineur 3 : le capital garde sa partie entière (20 000,50 ne devient pas 20 001,50)", () => {
+  assert.equal(capitalLisible("20000.50", "Capital: CHF 20'000.50"), "CHF 20 000,50");
+  assert.equal(capitalLisible("20000.99", ""), "CHF 20 000,99");
+  assert.equal(capitalLisible("100000.00", ""), "CHF 100 000");
+});

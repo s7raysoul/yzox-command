@@ -631,3 +631,20 @@ test("I2 registre : un état par cas (lu, pas d'entrée, plusieurs, pas de répo
     assert.match(html, phrase, etat);
   }
 });
+
+test("I3 carte : la faillite dite telle qu'elle est publiée ; un état inconnu renvoie à la publication", () => {
+  const U = "https://amtsblattportal.ch/api/v1/publications/11111111-1111-4111-8111-111111111111/xml";
+  const carte = (etat: unknown) => {
+    const d = dossierLu({ version: 1, registre: { officiel: { ide: "CHE-123.456.789", raison: "Quidam Bâtisseurs SA", feuille: { faillite: { date: "2026-11-20", url: U, etat } } } }, bureau: {}, complet: false })!;
+    return renderToStaticMarkup(createElement(CeQuOnSait, { complet: null, gratuit: { dossier: d, le: "2026-12-04T10:00:00Z", coutUsd: 0 } }));
+  };
+  assert.match(carte("prononcee"), /En faillite : <\/span><span>depuis le 20 novembre 2026/);
+  assert.match(carte("revoquee"), /Faillite révoquée : <\/span><span>le 20 novembre 2026/);
+  assert.match(carte("suspendue"), /Faillite : <\/span><span>procédure suspendue faute d&#x27;actif le 20 novembre 2026/);
+  assert.match(carte("cloturee"), /Faillite : <\/span><span>procédure clôturée le 20 novembre 2026/);
+  // Un ancien dossier sans état : formule prudente, avec le lien.
+  const prudent = carte(undefined);
+  assert.match(prudent, /Faillite : <\/span><span>une publication du 20 novembre 2026, à lire/);
+  assert.doesNotMatch(prudent, /En faillite/);
+  assert.ok(prudent.includes(U));
+});

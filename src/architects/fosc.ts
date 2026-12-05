@@ -60,8 +60,8 @@ export type LectureFosc = {
   inscription: (ReferenceFosc & { journal: string }) | null;
   /** Une radiation publiée, ou null. */
   radiation: ReferenceFosc | null;
-  /** Une faillite prononcée et pas révoquée depuis, ou null. */
-  faillite: ReferenceFosc | null;
+  /** Le dernier événement de faillite publié (prononcée, révoquée, suspendue, clôturée, ou à lire), ou null. */
+  faillite: (ReferenceFosc & { etat: EtatFaillite }) | null;
   /** Les publications, la plus récente d'abord. */
   publications: PublicationFosc[];
 };
@@ -111,9 +111,12 @@ export function capitalLisible(nominal: unknown, texte: string): string | null {
   if (!Number.isFinite(n) || n <= 0 || n > 1e12) return null;
   const devise = /\bCapital(?:e)?\s*(?:social|-actions)?\s*:\s*(CHF|EUR|USD|GBP)\b|\bKapital\s*:\s*(CHF|EUR|USD|GBP)\b/i.exec(texte);
   const d = (devise?.[1] ?? devise?.[2] ?? "CHF").toUpperCase();
-  const entier = Math.round(n);
+  // La partie entière (jamais arrondie : 20 000,50 reste « 20 000,50 »), puis les centimes s'il y en a.
+  const centimes = Math.round(n * 100);
+  const entier = Math.trunc(centimes / 100);
+  const reste = centimes % 100;
   const chiffres = String(entier).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return `${d} ${chiffres}${Math.abs(n - entier) > 0.001 ? `,${n.toFixed(2).split(".")[1]}` : ""}`;
+  return `${d} ${chiffres}${reste ? `,${String(reste).padStart(2, "0")}` : ""}`;
 }
 
 /** Lit une adresse fixe du service, avec un délai et une taille bornés ; null en cas d'erreur. */
@@ -151,15 +154,34 @@ const GENRES: Record<string, PublicationFosc["genre"]> = { HR01: "inscription", 
  * Une publication lue : seulement si elle concerne CE n° IDE (une fusion peut citer une autre entreprise). Rend le texte
  * nettoyé, le capital (structuré) et la date du journal.
  */
-type PublicationLue = PublicationFosc & { capital: string | null; journal: string | null; faillite: "prononcee" | "levee" | null };
+/**
+ * Une faillite publiée : « prononcee » (la société est dissoute par suite de faillite), « revoquee » (le jugement de faillite
+ * est annulé), « suspendue » (la procédure est suspendue faute d'actif), « cloturee », ou « a_lire » (une publication de
+ * faillite que le code ne sait pas classer : on renvoie à la publication).
+ */
+export type EtatFaillite = "prononcee" | "revoquee" | "suspendue" | "cloturee" | "a_lire";
 
-/** La faillite d'une publication : prononcée (dissolution), levée (révocation, suspension, clôture), ou rien. */
-function failliteDe(contenu: Record<string, unknown>, brut: string): PublicationLue["faillite"] {
+type PublicationLue = PublicationFosc & { capital: string | null; journal: string | null; faillite: EtatFaillite | null };
+
+/**
+ * La faillite d'une publication. D'abord la structure (confrontée le 4.12.2026 à de vraies publications de la Feuille
+ * officielle : transaction/update/changements/statusChanged/bankruptcy, « dissolution » pour une faillite prononcée,
+ * « revocation » pour un jugement de faillite annulé, « dismissal » pour une procédure suspendue faute d'actif) ; sans elle, le
+ * texte, en cherchant d'abord ce qui lève ou suspend (« révoquée », « suspendue », « clôturée ») avant « prononcée ».
+ */
+function failliteDe(contenu: Record<string, unknown>, brut: string): EtatFaillite | null {
   const b = objet(objet(objet(objet(objet(contenu.transaction).update).changements).statusChanged).bankruptcy);
   const vrai = (v: unknown) => texteDe(v) === "true";
-  if (vrai(b.revocation) || vrai(b.cancellation) || vrai(b.dismissal)) return "levee";
-  if (vrai(b.dissolution) || /\b(?:faillite|Konkurs|fallimento)\b[^.]{0,80}\b(?:prononc|ouvert|er[öo]ffnet|dichiarat|aperto)/i.test(brut)) return "prononcee";
-  return null;
+  if (vrai(b.revocation)) return "revoquee";
+  if (vrai(b.dismissal)) return "suspendue";
+  if (vrai(b.dissolution)) return "prononcee";
+  if (vrai(b.cancellation) || vrai(b.summary)) return "a_lire";
+  if (!/(?:faillite|konkurs|fallimento)/i.test(brut)) return null;
+  if (/r[ée]voqu|widerruf|revoc|annul/i.test(brut)) return "revoquee";
+  if (/suspendu|eingestellt|sospes/i.test(brut)) return "suspendue";
+  if (/cl[ôo]tur|geschlossen|abgeschlossen|chius/i.test(brut)) return "cloturee";
+  if (/prononc|ouvert|er[öo]ffnet|dichiarat|aperto|dissoute par suite/i.test(brut)) return "prononcee";
+  return "a_lire";
 }
 
 /**
@@ -237,14 +259,14 @@ export async function lireLaFosc(uid: string | null | undefined, deps: Dependanc
   const inscrite = lues.find((l) => l.genre === "inscription");
   const avecCapital = lues.find((l) => l.capital);
   const radiee = lues.find((l) => l.genre === "radiation");
-  // La faillite : le dernier événement de faillite, s'il la prononce (une révocation plus récente la lève).
+  // La faillite : le dernier événement de faillite publié, dit tel quel (une révocation plus récente remplace la faillite).
   const evenement = lues.find((l) => l.faillite);
   return {
     etat: "lue",
     capital: avecCapital ? { valeur: avecCapital.capital!, date: avecCapital.date, url: avecCapital.url } : null,
     inscription: inscrite ? { date: inscrite.date, url: inscrite.url, journal: inscrite.journal ?? inscrite.date } : null,
     radiation: radiee ? { date: radiee.date, url: radiee.url } : null,
-    faillite: evenement?.faillite === "prononcee" ? { date: evenement.date, url: evenement.url } : null,
+    faillite: evenement?.faillite ? { date: evenement.date, url: evenement.url, etat: evenement.faillite } : null,
     publications: lues.map(({ date, genre, texte, url }) => ({ date, genre, texte, url })),
   };
 }

@@ -65,11 +65,21 @@ function LigneFeuille({ libelle, valeur, date, url }: { libelle: string; valeur:
   );
 }
 
+/** La faillite dite telle qu'elle est publiée ; un état inconnu renvoie à la publication, sans conclure. */
+function ligneFaillite(f: NonNullable<FeuilleDuDossier["faillite"]>): { libelle: string; valeur: string } {
+  const le = longDate(f.date) ?? f.date;
+  if (f.etat === "prononcee") return { libelle: "En faillite", valeur: `depuis le ${le}` };
+  if (f.etat === "revoquee") return { libelle: "Faillite révoquée", valeur: `le ${le}` };
+  if (f.etat === "suspendue") return { libelle: "Faillite", valeur: `procédure suspendue faute d'actif le ${le}` };
+  if (f.etat === "cloturee") return { libelle: "Faillite", valeur: `procédure clôturée le ${le}` };
+  return { libelle: "Faillite", valeur: `une publication du ${le}, à lire` };
+}
+
 /** Ce que la Feuille officielle a donné : radiation, faillite, capital, inscription, chacun avec sa publication. */
 function Feuille({ f }: { f: FeuilleDuDossier }) {
   const lignes = [
     f.radiation && <LigneFeuille key="r" libelle="Radiée" valeur={`le ${longDate(f.radiation.date)}`} date={f.radiation.date} url={f.radiation.url} />,
-    f.faillite && <LigneFeuille key="f" libelle="En faillite" valeur={`depuis le ${longDate(f.faillite.date)}`} date={f.faillite.date} url={f.faillite.url} />,
+    f.faillite && <LigneFeuille key="f" {...ligneFaillite(f.faillite)} date={f.faillite.date} url={f.faillite.url} />,
     f.capital && <LigneFeuille key="c" libelle="Capital" valeur={f.capital.valeur} date={f.capital.date} url={f.capital.url} />,
     f.inscription && <LigneFeuille key="i" libelle="Inscription" valeur={longDate(f.inscription.journal) ?? f.inscription.journal} date={f.inscription.date} url={f.inscription.url} />,
   ].filter(Boolean);
