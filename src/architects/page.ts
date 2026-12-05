@@ -9,6 +9,7 @@
 // ce n'est pas le site du bureau (la règle de proximité s'applique alors, et la confiance est au plus « moyenne »).
 
 import { localityOf, searchKey } from "./normalize";
+import { PRENOMS_COURANTS } from "./prenoms";
 import { telephoneSuisse } from "./telephone";
 
 /** Distance au plus, en caractères du texte de la page, entre la fin du nom de la fiche et la coordonnée qui le suit. */
@@ -256,6 +257,8 @@ export const PRENOMS = new Set([
   "martin", "simon", "lucas", "hans", "urs", "beat", "markus", "stefan", "andreas", "marie", "anne", "sophie", "catherine",
   "isabelle", "nathalie", "sandrine", "valerie", "christine", "claire", "julie", "laura", "sarah", "emilie", "camille", "mathilde",
   "jeanne", "pauline", "chantal", "monique", "francoise", "brigitte", "maria", "anna", "eva", "sandra", "monika",
+  // Plus les prénoms courants de Suisse et des communautés les plus nombreuses (prenoms.ts, cinquième relecture).
+  ...PRENOMS_COURANTS,
 ]);
 
 /** Une localité suisse connue (forme à plat) : reconnue par la table des localités, ou par cette courte liste de secours. */

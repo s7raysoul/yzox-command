@@ -215,18 +215,19 @@ export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
   const tous = searchKey(nom)
     .split(" ")
     .filter((m) => m && !LIAISONS.has(m));
-  // Le nom d'une personne dans le nom du bureau (quatrième relecture) :
+  // Le nom d'une personne dans le nom du bureau (cinquième relecture, variante 2 du relecteur, mesurée sans réseau) :
   //   - les mots « propres » du nom : hors mots de métier et mots communs (« architecte », « atelier », « bureau »…) ;
-  //   - s'il n'en reste qu'un prénom, ou deux mots de lettres seules (un prénom et un nom possibles, dans un ordre ou l'autre :
-  //     « Kevin Exemplo Architecte », « Exemplo Luc architecte »), AUCUNE adresse n'est devinée (la fiche garde « Voir sur
-  //     Google ») ;
+  //   - s'il n'en reste qu'un prénom connu, ou deux mots dont l'un est un prénom connu (« Kevin Exemplo Architecte »,
+  //     « Exemplo Luc architecte »), AUCUNE adresse n'est devinée (la fiche garde « Voir sur Google ») ; deux mots sans prénom
+  //     (« Haller Gut Architekten ») gardent leurs adresses ;
   //   - un prénom connu est retiré de toutes les étiquettes, et ses voisins sont des noms de personne : aucune étiquette n'est
   //     faite que de noms de personne ;
-  //   - jamais d'adresse d'un seul mot, sauf si le nom n'a qu'un mot propre et que ce n'est pas un prénom (« Zorglub Architectes »).
-  const propres = tous.filter((m) => !motDeMetier(m));
+  //   - une adresse d'un seul mot seulement si le nom n'a qu'un mot propre, de 3 caractères au moins, qui n'est pas un prénom
+  //     (« CSD Ingénieurs » → csd.ch) ; avec un mot de métier d'architecture, aussi « mot-architectes.ch », « motarchitectes.ch ».
+  const propres = tous.filter((m) => !motDeMetier(m) && m.length > 2);
   if (propres.length === 0) return [];
   if (propres.length === 1 && PRENOMS.has(propres[0])) return [];
-  if (propres.length === 2 && propres.every((m) => /^[a-z]+(?:-[a-z]+)?$/.test(m))) return [];
+  if (propres.length === 2 && propres.some((m) => PRENOMS.has(m))) return [];
   const prenoms = new Set(propres.filter((m) => PRENOMS.has(m)));
   const personne = new Set<string>(prenoms);
   tous.forEach((m, i) => {
@@ -235,14 +236,19 @@ export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
   });
   const mots = tous.filter((m) => !prenoms.has(m));
   const distinctifs = motsSignificatifs(nom).filter((m) => !LIAISONS.has(m) && !prenoms.has(m));
-  const queLaPersonne = (ms: string[]) => ms.length === 0 || ms.every((m) => personne.has(m) || motDeMetier(m));
-  const seul = propres.length === 1 ? (distinctifs.find((m) => m.length >= 4 && !personne.has(m)) ?? "") : "";
+  // Un mot de deux lettres au plus (« d », « l », « st ») ne fait pas d'une étiquette autre chose que le nom d'une personne.
+  const queLaPersonne = (ms: string[]) => ms.length === 0 || ms.every((m) => personne.has(m) || motDeMetier(m) || m.length <= 2);
+  const seul = propres.length === 1 && propres[0].length >= 3 && !personne.has(propres[0]) ? propres[0] : "";
+  const architecture = tous.some((m) => /^archit/.test(m));
   const etiquettes = [
     queLaPersonne(mots) ? "" : mots.join(""),
     queLaPersonne(mots) ? "" : mots.join("-"),
     queLaPersonne(distinctifs) || distinctifs.length < 2 ? "" : distinctifs.join(""),
     queLaPersonne(distinctifs) || distinctifs.length < 2 ? "" : distinctifs.join("-"),
     seul,
+    seul && architecture ? `${seul}-architectes` : "",
+    seul && architecture ? `${seul}architectes` : "",
+    seul && architecture ? `${seul}-architecte` : "",
   ];
   const vues = new Set<string>();
   const uniques = etiquettes.filter((e) => e.length >= 3 && ETIQUETTE.test(e) && !vues.has(e) && vues.add(e));

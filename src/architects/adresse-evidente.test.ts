@@ -325,3 +325,13 @@ test("I4 : aucune adresse quand le nom n'est qu'un prénom et un nom possibles ;
   // Un seul mot propre, pas un prénom : l'adresse d'un mot reste (« Zorglub Architectes Sàrl » → zorglub.ch).
   assert.ok(adressesEvidentes("Zorglub Architectes Sàrl", bureau).includes("https://www.zorglub.ch/"));
 });
+
+test("I4 variante 2 : deux mots sans prénom gardent leurs adresses ; un mot court (3 caractères) aussi ; « mot-architectes.ch »", () => {
+  const deux = adressesEvidentes("Quidamer Bidulex Architekten AG", bureau);
+  assert.ok(deux.length > 0, "deux mots sans prénom connu");
+  assert.ok(adressesEvidentes("QXZ Ingénieurs SA", bureau).includes("https://www.qxz.ch/"), "un mot propre de 3 caractères");
+  const archi = adressesEvidentes("Zorglub Architectes Sàrl", bureau);
+  for (const u of ["https://www.zorglub.ch/", "https://www.zorglub-architectes.ch/", "https://www.zorglubarchitectes.ch/"]) assert.ok(archi.includes(u), u);
+  // La liste des prénoms est assez grande pour « Kevin », « Samir », « Anja ».
+  for (const nom of ["Kevin Exemplo Architecte", "Samir Exemplo Architectes", "Exemplo Anja Architektur", "Bureau d'architecture Gérald Exemplo Sàrl"]) assert.deepEqual(adressesEvidentes(nom, bureau), [], nom);
+});
