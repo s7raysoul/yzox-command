@@ -1,6 +1,7 @@
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { adresseNouveauDevis, motDuDevisDeChantier } from "@/quotes/etat-devis";
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
+import { dossierOfficiel } from "@/chantiers/dossier-officiel";
 import { deNom, phraseEnRedaction } from "@/lettres/mots";
 import { phraseHorsListe } from "@/chantiers/hors-liste";
 import type { Metadata } from "next";
@@ -44,7 +45,7 @@ import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { buildingSummary } from "@/places/regbl-codes";
 import { displayName } from "@/team/rules";
-import { rondClass } from "@/kit/bouton";
+import { boutonClass, rondClass } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
@@ -60,6 +61,7 @@ import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
 import { montantDeLaLigne, sansDevisPerduEnSigne } from "@/chantiers/montant-ligne";
 import { DossierAppelOffres } from "./dossier-ao";
+import { DepotVersDevis, LienDepotVersDevis, SansOuvrirLesFichiers } from "./depot-vers-devis";
 import { entreprisesPourLeChiffrage } from "./chiffrage-pour";
 import { phraseResultat } from "@/app/(app)/_offre/resultat";
 import { phraseSigne } from "@/offers/signe";
@@ -504,6 +506,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           <LaLettre ligne={ligne} fiche={fiche} noms={court} redigees={redigees} lienLettre={lienOffre} jour={jour} reecritures={reecritures} reecrites={reecrites} debuts={debuts} />
         )}
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
+        {!offre && <LeDossierOfficiel fiche={fiche} jour={jour} projectId={id} entreprise={choix?.id ?? null} />}
         <NotesParEntreprise ligne={ligne} />
         <QuiContacter
           fiche={fiche}
@@ -1036,6 +1039,43 @@ function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<strin
         Nouveau devis
       </LienCarte>
     </Carte>
+  );
+}
+
+/**
+ * « Le dossier officiel » : la page publique du dossier chez l'autorité, que le patron ouvre lui-même (dossierOfficiel : un
+ * lien, jamais une lecture par l'application), puis le dépôt des plans téléchargés, qui crée le devis et lance la lecture
+ * (« Partir des plans » de la feuille du nouveau devis, ouvert d'office). Mis en avant tant qu'aucun devis n'a reçu de plans.
+ */
+function LeDossierOfficiel({ fiche, jour, projectId, entreprise }: { fiche: Fiche; jour: string; projectId: string; entreprise: string | null }) {
+  const dossier = dossierOfficiel(fiche.projet, jour);
+  if (!dossier) return null;
+  const avecPlans = fiche.devis.some((q) => q.plans_folder);
+  const deposer = adresseNouveauDevis({ projet: projectId, entreprise, plans: true });
+  return (
+    // Un fichier lâché à côté du cadre n'est jamais ouvert par le navigateur à la place de l'application.
+    <SansOuvrirLesFichiers>
+      <Carte titre="Le dossier officiel" id="dossier-officiel" className="scroll-mt-20">
+        <div className="flex flex-col gap-3 px-[18px] pb-2">
+          {dossier.adresse && (
+            <a href={dossier.adresse} target="_blank" rel="noopener noreferrer" className={boutonClass({ variante: "secondaire", large: true })}>
+              <ExternalLink aria-hidden />
+              {dossier.libelle}
+              <span className="sr-only"> (nouvel onglet)</span>
+            </a>
+          )}
+          <p className="text-second text-encre-2 text-pretty">{dossier.aide}</p>
+          {dossier.prudence && <p className="text-second font-semibold text-encre text-pretty">{dossier.prudence}</p>}
+          {avecPlans ? (
+            <LienDepotVersDevis href={deposer} projet={projectId} membre={fiche.userId} />
+          ) : (
+            // Le même cadre pointillé que le dépôt de la feuille du devis : un appui l'ouvre, prêt à recevoir les plans ; sur
+            // ordinateur, les plans lâchés ici y sont repris.
+            <DepotVersDevis href={deposer} projet={projectId} membre={fiche.userId} plansEnLigne={dossier.plansEnLigne} />
+          )}
+        </div>
+      </Carte>
+    </SansOuvrirLesFichiers>
   );
 }
 

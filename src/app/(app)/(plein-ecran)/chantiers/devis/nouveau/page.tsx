@@ -45,7 +45,7 @@ export default async function NouveauDevisPage({
 }) {
   const q = await searchParams;
   const projetId = UUID_RE.test(un(q.projet) ?? "") ? un(q.projet)! : null;
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
   const clientId = UUID_RE.test(un(q.client) ?? "") ? un(q.client)! : null;
   const [choix, lecture, { data: projet }, { data: matches }, { data: fiche }, { data: gardes }, avecPrix] = await Promise.all([
     getChoix(),
@@ -109,6 +109,7 @@ export default async function NouveauDevisPage({
           client={prefill ? { nom: prefill.clientName, adresse: prefill.clientAddress } : null}
           architecte={architecte}
           fiche={fiche ? { id: fiche.id, nom: fiche.name, email: fiche.email ?? "", adresse: fiche.address ?? "" } : null}
+          membre={user.id}
           plans={{
             ouvert: un(q.plans) === "1",
             publie: planPublie,

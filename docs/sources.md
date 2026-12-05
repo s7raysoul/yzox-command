@@ -84,6 +84,15 @@ Demande du patron : lire l'auteur des plans dans les plans publiés (exemple `ht
 - **Limite** : la procédure simplifiée avec accord des voisins n'est pas publiée, donc elle est invisible.
 - **Démarche** : écrire au SITN (sitn@ne.ch) ou au support SATAC (satac.support@ne.ch) pour valider l'usage. Mention « © SITN » obligatoire.
 
+## Les plans d'enquête en ligne à Fribourg, Neuchâtel et Genève (recherche du 4.12.2026)
+
+Demande du patron (4.12.2026) : qu'un agent ouvre chaque nouvelle mise à l'enquête, télécharge les plans et prépare un devis. Recherche en lecture seule, sans compte, aucune protection contournée ; rapport complet hors du dépôt (`hors-depot/plans-autres-cantons/`). Pour Vaud : plus haut, « Vaud : les plans d'enquête publiés en ligne ».
+
+- **Fribourg** : depuis le 20.11.2026, le dossier complet de chaque enquête (plans compris) est consultable sur fr.ch, page « Mises à l'enquête publique des demandes de permis de construire » du SeCA, par commune ou par n° FRIAC (environ 300 dossiers à l'enquête ; 10 n° FRIAC cherchés, 10 trouvés dans la liste). **La fiche est derrière un CAPTCHA** posé « pour protéger ce contenu contre les accès automatisés » : on n'y touche pas. Mentions légales de fr.ch : « Toute reproduction est subordonnée à l'autorisation écrite préalable ». Demande à faire au SeCA.
+- **Neuchâtel** : la loi (LConstr. art. 34 al. 7) met les dossiers « en libre accès » pendant le délai d'opposition. En pratique, sur 183 enquêtes en cours : 30 ont un plan libre, mais c'est le **plan de situation du géomètre** (champ `lien_plan` du SITN, déjà joint aux devis : il situe, il ne chiffre pas) ; 34 ont le dossier de la Ville de Neuchâtel (champ `lien_dossier`), dont le fichier est **derrière une vérification anti-robot (ALTCHA)** ; le dossier SATAC complet demande un compte. Plans d'architecte lisibles par une machine : aucun.
+- **Genève** : **aucun plan en ligne** (0 sur 10). Les plans se consultent à l'OAC, sur rendez-vous et pièce d'identité, ou par une demande de copie (LCI art. 3, RCI art. 18). **Correction de ce document** : la fiche publique SAD Consult donne, sans CAPTCHA, le mandataire, le requérant, le propriétaire, la parcelle et la commune (lisible pour 3 dossiers sur 10, les 7 autres trop récents) ; conditions de ge.ch : usage commercial « soumis à autorisation écrite préalable de l'État de Genève ». Demande à faire à l'OAC.
+- **Conséquence** : nulle part dans ces trois cantons un agent ne peut télécharger régulièrement des plans d'architecte sans l'accord de celui qui publie. Là où les vrais plans sont en ligne (Fribourg, Ville de Neuchâtel), une vérification anti-robot a été posée exprès. Le chemin permis aujourd'hui : un lien dans la fiche du chantier vers la page officielle du dossier, ouvert par une personne, qui dépose ensuite les plans dans l'application.
+
 ## Marchés publics — simap.ch
 
 - **API officielle** (OpenAPI) : documentation sur https://www.simap.ch/api-doc/
