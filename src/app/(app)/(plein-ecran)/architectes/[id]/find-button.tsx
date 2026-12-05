@@ -79,7 +79,7 @@ export function FindButton({
         icone={<Search aria-hidden />}
         variante={variante}
         suiviBorne={borne}
-        lienPlafond={pasUnBureau ? null : reglerLePlafond}
+        lienPlafond={pasUnBureau ? undefined : reglerLePlafond}
         large
         className="sm:[&>button]:w-auto"
       />

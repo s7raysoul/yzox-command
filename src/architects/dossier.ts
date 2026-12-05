@@ -508,7 +508,7 @@ export function sourcesDuDossier(d: Dossier, coordonnees?: Rapport): string[] {
  * entreprises à ce nom dans la localité : aucune n'est choisie) ; « muet » (le registre n'a pas répondu) ; « sans_localite »
  * (pas cherché : la fiche n'a ni n° IDE, ni canton, ni localité).
  */
-export type EtatDuRegistre = "lu" | "absent" | "plusieurs" | "muet" | "sans_localite";
+export type EtatDuRegistre = "lu" | "absent" | "plusieurs" | "muet" | "sans_localite" | "sans_canton";
 export type LectureRegistre = { officiel: Dossier["registre"]["officiel"]; etat: EtatDuRegistre };
 
 /** Le registre ouvert, lu par le code : par le n° IDE de la fiche, sinon par son nom s'il ne désigne qu'une entreprise du canton. */
@@ -524,7 +524,8 @@ export async function lireLeRegistre(
     // par le n° IDE seulement).
     const localiteFiche = searchKey(localityOf(f.address ?? null) ?? "");
     if (!uid) {
-      if (!f.canton || !/^[A-Z]{2}$/.test(f.canton) || !localiteFiche) return { officiel: null, etat: "sans_localite" };
+      if (!f.canton || !/^[A-Z]{2}$/.test(f.canton)) return { officiel: null, etat: "sans_canton" };
+      if (!localiteFiche) return { officiel: null, etat: "sans_localite" };
       const r = await chercherAuRegistre(f.name, { canton: f.canton as never }, deps);
       if (r.etat === "muet") return { officiel: null, etat: "muet" };
       const lues = r.etat === "ok" ? r.entreprises : [];
@@ -705,6 +706,11 @@ function domaineDe(url: string): string {
 /** Un montant « 2,48 $ ». */
 const usd = (n: number) => `${(Math.round(n * 100) / 100).toFixed(2).replace(".", ",")} $`;
 
+/** Une réserve affichée : arrondie au centime SUPÉRIEUR (2,484 $ → 2,49 $), pour que « il reste 2,48 $ » ne semble jamais suffire. */
+export function reserveAffichee(n: number): number {
+  return Math.ceil(Math.round(n * 1e6) / 1e4) / 100;
+}
+
 /**
  * Ce que le plafond permet pour une recherche complète, en une phrase (fiche, avant l'appui ; message après un refus) :
  *   - plafond à 0 : « Le plafond du mois est à 0 $ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé. » ;
@@ -712,7 +718,9 @@ const usd = (n: number) => `${(Math.round(n * 100) / 100).toFixed(2).replace("."
  */
 export function phrasePlafondComplet({ resteUsd, plafondUsd, reserveUsd }: { resteUsd: number; plafondUsd: number; reserveUsd: number }): string {
   if (!(plafondUsd > 0)) return "le plafond du mois est à 0 $ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé.";
-  return `il reste ${usd(Math.max(0, resteUsd))} ce mois sur un plafond de ${usd(plafondUsd)} : la recherche complète demande jusqu'à ${usd(reserveUsd)}.`;
+  // Le reste arrondi au centime inférieur, la réserve au centime supérieur : « il reste 2,48 $ … jusqu'à 2,49 $ ».
+  const reste = Math.floor(Math.round(Math.max(0, resteUsd) * 1e6) / 1e4) / 100;
+  return `il reste ${usd(reste)} ce mois sur un plafond de ${usd(plafondUsd)} : la recherche complète demande jusqu'à ${usd(reserveAffichee(reserveUsd))}.`;
 }
 
 /**
@@ -986,7 +994,7 @@ function feuilleLue(v: unknown): FeuilleDuDossier | null {
 function essaisLus(v: unknown): EssaisDuRegistre | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const e = v as Record<string, unknown>;
-  const registre = (["lu", "absent", "plusieurs", "muet", "sans_localite"] as const).find((x) => x === e.registre) ?? null;
+  const registre = (["lu", "absent", "plusieurs", "muet", "sans_localite", "sans_canton"] as const).find((x) => x === e.registre) ?? null;
   const feuille = e.feuille === "lue" || e.feuille === "aucune" || e.feuille === "muette" || e.feuille === "pas_lue" ? e.feuille : null;
   if (!registre || !feuille) return null;
   const n = Number(e.publications);

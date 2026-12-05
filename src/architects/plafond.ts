@@ -22,6 +22,9 @@ export type Budget = {
   en_cours_usd: number;
 };
 
+/** Pour un membre qui n'est pas administrateur : qui règle le plafond, et où. */
+export const PHRASE_ADMINISTRATEUR = "Un administrateur peut régler le plafond dans les Réglages.";
+
 export const PLAFOND_A_ZERO =
   "Le plafond de la recherche des coordonnées est à 0 $ : aucune recherche payante n'est partie. Un administrateur le règle dans les Réglages.";
 export const PLAFOND_ATTEINT = "Le plafond du mois est atteint : aucune recherche de plus n'est partie. Il se règle dans les Réglages ; ensuite, relancez la recherche par le bouton de la fiche.";

@@ -95,6 +95,7 @@ export function phrasesDesEssais(e: EssaisDuRegistre | null | undefined): string
     plusieurs: "Registre du commerce : plusieurs entreprises à ce nom, aucune n'est choisie.",
     muet: "Registre du commerce : le registre n'a pas répondu.",
     sans_localite: "Registre du commerce : pas cherché, la fiche n'a pas de localité.",
+    sans_canton: "Registre du commerce : pas cherché, la fiche n'a pas de canton.",
   }[e.registre];
   const feuille =
     e.feuille === "lue"
@@ -109,14 +110,15 @@ export function phrasesDesEssais(e: EssaisDuRegistre | null | undefined): string
 
 /** Une ligne « Pas trouvé » : le sujet en gras s'il est reconnu (« Réalisations : pas de page projets »). */
 function LigneNonTrouve({ t }: { t: string }) {
-  // Le sujet : ce qui précède le premier « : », s'il est court (moins de 40 caractères) ; une ligne d'un ancien dossier aussi.
-  const i = t.indexOf(":");
-  const sujet = i > 0 && i < 40 ? t.slice(0, i).trim() : "";
+  // Le sujet : ce qui précède le premier « : » suivi d'un espace (« https://… » n'en est pas un), moins de 60 caractères, sans
+  // adresse (« http », « www. », un nom de domaine) ; « / » et parenthèses permis (« Réalisations/projets (y compris NE) »).
+  const m = /^([^:]{1,59}?)\s?:\s/.exec(t);
+  const sujet = m && !/https?|www\.|[a-z0-9-]\.(?:ch|com|net|org|swiss|li|de|fr|it)\b/i.test(m[1]) ? m[1].trim() : "";
   if (!sujet) return <li className="text-courant text-encre [overflow-wrap:anywhere]">{t}</li>;
   return (
     <li className="text-courant text-encre [overflow-wrap:anywhere]">
       <span className="font-semibold">{sujet} : </span>
-      {t.slice(i + 1).trim()}
+      {t.slice(m![0].length).trim()}
     </li>
   );
 }

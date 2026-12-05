@@ -4,9 +4,9 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lieuDeLaFiche, natureLue, retourVersLaListe } from "@/architects/carnet";
 import { localityOf } from "@/architects/normalize";
-import { coutAuPireComplet, dossierLu, phrasePlafondComplet, rechercheCompleteRecente } from "@/architects/dossier";
+import { coutAuPireComplet, dossierLu, phrasePlafondComplet, rechercheCompleteRecente, reserveAffichee } from "@/architects/dossier";
 import { phraseDerniereRecherche } from "@/architects/phrases";
-import { phrasePlafondAZero, plafondDuMois, resteDuMois } from "@/architects/plafond";
+import { PHRASE_ADMINISTRATEUR, phrasePlafondAZero, plafondDuMois, resteDuMois } from "@/architects/plafond";
 import { isAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lireRaison, PHRASES_PAS_DE_RECHERCHE } from "@/architects/annuaire";
@@ -258,7 +258,9 @@ export default async function ArchitectPage({
   const phrasePlafond = plafondCourt ? phrasePlafondComplet({ resteUsd: reste, plafondUsd: plafond ?? 0, reserveUsd: pireComplet }) : null;
   const complementManquant =
     nature !== "bureau" || plafond === null ? null : plafondAZero ? "le plafond du mois est à 0 $." : phrasePlafond;
-  const admin = plafondAZero ? await isAdmin(supabase, (await requireUser()).user.id) : false;
+  // Seul un administrateur règle le plafond : le lien « Régler le plafond » n'est montré qu'à lui (un membre arriverait sur un
+  // formulaire grisé) ; les autres lisent « Un administrateur peut régler le plafond dans les Réglages. ».
+  const admin = plafondAZero || plafondCourt ? await isAdmin(supabase, (await requireUser()).user.id) : false;
   const reglerLePlafond = `/parametres?retour=${encodeURIComponent(`/architectes/${id}`)}#coordonnees`;
   // Les codes du plafond dans l'adresse ne servent plus : c'est le plafond réel qui parle.
   const raisonAffichee = pasDeRecherche && !PHRASES_PAS_DE_RECHERCHE[pasDeRecherche].reglages ? pasDeRecherche : null;
@@ -318,9 +320,11 @@ export default async function ArchitectPage({
             <Avis ton="attention" annonce={false}>
               {phrasePlafondAZero(admin)}
             </Avis>
-            <BoutonLien href={reglerLePlafond} large className="sm:w-auto sm:self-start">
-              Régler le plafond
-            </BoutonLien>
+            {admin && (
+              <BoutonLien href={reglerLePlafond} large className="sm:w-auto sm:self-start">
+                Régler le plafond
+              </BoutonLien>
+            )}
           </div>
         )}
         <Carte titre={`Ce qu'on sait de ${ceci}`}>
@@ -383,14 +387,18 @@ export default async function ArchitectPage({
               <p className="text-second text-encre-2">
                 {phrasePlafond ? phrasePlafond.charAt(0).toUpperCase() + phrasePlafond.slice(1) : null} Seule la lecture gratuite du site et du registre se fera.
               </p>
-              <BoutonLien href={reglerLePlafond} variante="secondaire" taille="compacte">
-                Régler le plafond
-              </BoutonLien>
+              {admin ? (
+                <BoutonLien href={reglerLePlafond} variante="secondaire" taille="compacte">
+                  Régler le plafond
+                </BoutonLien>
+              ) : (
+                <p className="text-second text-encre-2">{PHRASE_ADMINISTRATEUR}</p>
+              )}
             </div>
           )}
           <div className="flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start">
             {/* Marquée : ses coordonnées ne se cherchent plus. Le seul bouton de recherche : « Tout chercher » (v4.13). */}
-            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} ceci={ceci} dejaCherche={Boolean(dossierComplet)} completRecente={rechercheCompleteRecente(dossierComplet?.le)} reserve={pireComplet} pasUnBureau={nature !== "bureau"} plafond={plafondAZero ? "zero" : plafondCourt ? "court" : "ok"} reglerLePlafond={reglerLePlafond} />}
+            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} ceci={ceci} dejaCherche={Boolean(dossierComplet)} completRecente={rechercheCompleteRecente(dossierComplet?.le)} reserve={reserveAffichee(pireComplet)} pasUnBureau={nature !== "bureau"} plafond={plafondAZero ? "zero" : plafondCourt ? "court" : "ok"} reglerLePlafond={admin ? reglerLePlafond : null} />}
             <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
             {/* Chercher soi-même : une recherche Google ouverte dans votre navigateur (l'application n'interroge pas Google). */}
             {!marque && (

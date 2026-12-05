@@ -11,6 +11,7 @@ import {
   NON_TROUVE_MAX,
   lignesNonTrouve,
   phrasePlafondComplet,
+  reserveAffichee,
   PORTEE_COMPLETE,
   chercherToutSurLeBureau,
   coutAuPireComplet,
@@ -196,7 +197,7 @@ test("tout chercher, plafond insuffisant : l'IA ne part pas, l'étape gratuite s
   const r = await chercherToutSurLeBureau(b.client, "a1", d);
   assert.equal(d.appels(), 0);
   assert.equal(r.refus, "plafond_atteint");
-  assert.match(r.iaPasPartie ?? "", /2,48 \$/);
+  assert.match(r.iaPasPartie ?? "", /2,49 \$/);
   // Le dossier gratuit est gardé (registre lu par le code, lecture du site), sans rien de l'IA ; l'essai sans IA est noté.
   const gratuit = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
   assert.equal(gratuit?.complet, false);
@@ -551,7 +552,7 @@ test("consigne : la Feuille officielle seule comme source officielle du registre
 });
 
 test("plafond : la phrase dit ce qui reste ce mois, pas le plafond réglé ; à 0, elle ne parle pas de « votre plafond »", () => {
-  assert.equal(phrasePlafondComplet({ resteUsd: 1.2, plafondUsd: 5, reserveUsd: 2.484 }), "il reste 1,20 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,48 $.");
+  assert.equal(phrasePlafondComplet({ resteUsd: 1.2, plafondUsd: 5, reserveUsd: 2.484 }), "il reste 1,20 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,49 $.");
   assert.equal(phrasePlafondComplet({ resteUsd: 0, plafondUsd: 0, reserveUsd: 2.484 }), "le plafond du mois est à 0 $ : la recherche complète par l'IA ne part pas tant qu'il n'est pas réglé.");
 });
 
@@ -560,7 +561,7 @@ test("plafond réglé mais reste du mois insuffisant : le message dit le reste e
   b.tables.architectes_recherches = [{ id: "r0", architect_id: "a9", declenchee_par: "bouton", etat: "solde", cout_usd: 1.5, cherche_le: new Date().toISOString() }];
   const r = await chercherToutSurLeBureau(b.client, "a1", deps(rapport()));
   assert.equal(r.refus, "plafond_atteint");
-  assert.match(r.iaPasPartie ?? "", /il reste 1,50 \$ ce mois sur un plafond de 3,00 \$ : la recherche complète demande jusqu'à 2,48 \$/);
+  assert.match(r.iaPasPartie ?? "", /il reste 1,50 \$ ce mois sur un plafond de 3,00 \$ : la recherche complète demande jusqu'à 2,49 \$/);
 });
 
 test("chemin gratuit (plafond à 0) : la Feuille officielle est lue quand même ; le dossier gratuit dit ce qui a été essayé", async () => {
@@ -613,7 +614,7 @@ test("I2 registre : un état par cas (lu, pas d'entrée, plusieurs, pas de répo
   let appels = 0;
   const jamais = (async () => (appels++, new Response("{}"))) as unknown as typeof fetch;
   assert.equal((await lireLeRegistre({ ...f("Quidam Sans Sàrl"), address: null }, { fetch: jamais })).etat, "sans_localite");
-  assert.equal((await lireLeRegistre({ ...f("Quidam Sans Sàrl"), canton: null }, { fetch: jamais })).etat, "sans_localite");
+  assert.equal((await lireLeRegistre({ ...f("Quidam Sans Sàrl"), canton: null }, { fetch: jamais })).etat, "sans_canton");
   assert.equal(appels, 0, "rien n'est cherché sans localité");
   // Jusqu'au dossier et à la carte.
   const phrases: Record<string, RegExp> = {
@@ -621,6 +622,7 @@ test("I2 registre : un état par cas (lu, pas d'entrée, plusieurs, pas de répo
     plusieurs: /Registre du commerce : plusieurs entreprises à ce nom, aucune n&#x27;est choisie\./,
     muet: /Registre du commerce : le registre n&#x27;a pas répondu\./,
     sans_localite: /Registre du commerce : pas cherché, la fiche n&#x27;a pas de localité\./,
+    sans_canton: /Registre du commerce : pas cherché, la fiche n&#x27;a pas de canton\./,
   };
   for (const [etat, phrase] of Object.entries(phrases)) {
     const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
@@ -676,11 +678,19 @@ test("mineur 6 : plafond à 0, le message de retour parle du plafond (le bouton 
   assert.match(phrase, /plafond/i, "le lien « Régler le plafond » du bouton s'affiche sur ce mot");
 });
 
-test("mineur 8 : « Pas trouvé », le sujet d'une ancienne ligne (avant le premier « : », moins de 40 caractères) est en gras", () => {
-  const d = dossierLu({ version: 1, registre: {}, bureau: {}, nonTrouve: ["Taille du bureau : non publiée.", `${"x".repeat(45)} : trop long pour un sujet`] })!;
+test("« Pas trouvé » : le sujet en gras (avant « : », moins de 60 caractères, sans adresse ; « / » et parenthèses permis)", () => {
+  const d = dossierLu({
+    version: 1,
+    registre: {},
+    bureau: {},
+    nonTrouve: ["Taille du bureau : non publiée.", `${"x".repeat(65)} : trop long pour un sujet`, "https://www.zorglub.ch : rien", "Réalisations/projets (y compris dans le canton de NE) : aucune page"],
+  })!;
   const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier: d, le: "2026-12-04T10:00:00Z", coutUsd: 0.3 }, gratuit: null }));
   assert.match(html, /<span class="font-semibold">Taille du bureau : <\/span>non publiée\./);
-  assert.doesNotMatch(html, /font-semibold">x{45}/);
+  assert.doesNotMatch(html, /font-semibold">x{65}/);
+  assert.doesNotMatch(html, /font-semibold">https/);
+  assert.match(html, /<li[^>]*>https:\/\/www\.zorglub\.ch : rien<\/li>/);
+  assert.match(html, /<span class="font-semibold">Réalisations\/projets \(y compris dans le canton de NE\) : <\/span>aucune page/);
 });
 
 test("B1 point 2 : sans personne validée, « Associés et parts » est la phrase fixe du code, selon la Feuille officielle", async () => {
@@ -696,4 +706,10 @@ test("B1 point 2 : sans personne validée, « Associés et parts » est la phras
     assert.ok(lu?.nonTrouve.includes(phrase), phrase);
     assert.ok(!JSON.stringify(b.tables.architectes_dossiers?.[0]?.rapport).includes("Exemplo"));
   }
+});
+
+test("arrondi : la réserve affichée est arrondie au centime supérieur (2,484 $ → 2,49 $), le reste au centime inférieur", () => {
+  assert.equal(reserveAffichee(coutAuPireComplet("claude-sonnet-5-5")), 2.49);
+  assert.equal(reserveAffichee(2.48), 2.48);
+  assert.equal(phrasePlafondComplet({ resteUsd: 2.481, plafondUsd: 5, reserveUsd: 2.484 }), "il reste 2,48 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,49 $.");
 });
