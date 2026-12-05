@@ -160,3 +160,13 @@ test("B7 par propriété : vingt phrases de registre croisées (trois langues) d
     for (const p of [...prive, nom.split(/[ ,]+/)[0]]) assert.ok(!texte.includes(p), `« ${p} » arrive de « ${t} »`);
   }
 });
+
+test("point 2 : une commune ou une fiduciaire d'une publication n'est pas un nom de personne", () => {
+  const texte = "Siège nouveau: Pully. Organe de révision: Fiduciaire Testaz SA. Associés: Exemplo, Jean, associé.";
+  assert.deepEqual(nomsDansLeTexte(texte), ["Exemplo"]);
+  const v = validerDossier(
+    { coordonnees: {}, bureau: { taille_min: null, taille_max: null, specialites: [], source_url: SOURCE, realisations: [{ titre: "Collège de Pully, extension", lieu: "Pully", annee: 2024, source_url: SOURCE }] }, non_trouve: [] },
+    { bureau: true, nomDuBureau: "Zorglub Architectes Sàrl", nomsConnus: nomsDansLeTexte(texte) },
+  );
+  assert.ok("dossier" in v && v.dossier.bureau.realisations[0]?.titre === "Collège de Pully, extension");
+});

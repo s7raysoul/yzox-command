@@ -144,6 +144,9 @@ export function nomsDansLeTexte(texte: string): string[] {
   for (const phrase of texte.split(/(?<=[.;])\s+/)) {
     const deux = phrase.indexOf(":");
     if (deux < 0 || deux > 60) continue;
+    // Seulement les phrases dont l'intitulé annonce des personnes (le même filtre que personnesDeLaFeuille) : « Siège
+    // nouveau: Pully », « Organe de révision: Fiduciaire Testaz SA » ne donnent aucun nom.
+    if (!etiquetteDePersonnes(phrase.slice(0, deux))) continue;
     const morceaux = phrase.slice(deux + 1).split(/,\s+/).map((m) => m.trim());
     morceaux.forEach((m, i) => {
       if (i === 0 || NOUVEAU_NOM.test(m)) noms.push(m.replace(NOUVEAU_NOM, (x) => x.slice(-1)).replace(/[.;]$/, ""));
@@ -156,9 +159,14 @@ export function nomsDansLeTexte(texte: string): string[] {
 const ETIQUETTE_DE_PERSONNES =
   /associ|g[ée]rant|administrat|personne|membre|inscription|signature|direct|pr[ée]sident|titulaire|propri[ée]tai|liquidat|gesellschafter|gesch[äa]ftsf|verwaltungsrat|mitglied|eingetragen|zeichnung|inhaber|socio|soci[ae]|gerent|amministrat|persone|iscritt|firma/i;
 /** Des intitulés qui n'annoncent pas de personnes (« Organe de publication », « Communication aux associés », « Organe de révision »). */
-const ETIQUETTE_SANS_PERSONNES = /publication|communication|mitteilung|publikation|comunicazion|r[ée]vision|revisione|capital|kapitale?|but|zweck|scopo/i;
+const ETIQUETTE_SANS_PERSONNES = /publication|communication|mitteilung|publikation|comunicazion|r[ée]vision|revisione|capital|kapitale?|but|zweck|scopo|si[èe]ge|sitz|sede|adresse|domizil|recapito/i;
 /** Des intitulés de personnes qui ne sont plus inscrites (« Personnes dont la signature est radiée », « Ausgeschiedene Personen »). */
 const ETIQUETTE_RADIEE = /radi[ée]|ausgeschieden|gel[öo]scht|cancellat|uscit|sortie|d[ée]missionn/i;
+
+/** Un intitulé qui annonce des personnes inscrites (et pas la publication, la révision, le capital, le but, le siège). */
+function etiquetteDePersonnes(etiquette: string): boolean {
+  return ETIQUETTE_DE_PERSONNES.test(etiquette) && !ETIQUETTE_SANS_PERSONNES.test(etiquette);
+}
 
 /** Une personne lue par le code dans une publication : les champs bruts, à repasser par personneSure (dossier.ts). */
 export type PersonneLue = { nom: string; fonction: string; parts: string; signature: string; source: string };
@@ -179,7 +187,7 @@ export function personnesDeLaFeuille(publications: readonly { texte: string; url
       const deux = phrase.indexOf(":");
       if (deux <= 0 || deux > 80) continue;
       const etiquette = phrase.slice(0, deux);
-      if (!ETIQUETTE_DE_PERSONNES.test(etiquette) || ETIQUETTE_SANS_PERSONNES.test(etiquette)) continue;
+      if (!etiquetteDePersonnes(etiquette)) continue;
       const radiee = ETIQUETTE_RADIEE.test(etiquette);
       // Les personnes de la phrase : un nouveau nom commence à « et », « und », « e »…
       const segments: string[][] = [];

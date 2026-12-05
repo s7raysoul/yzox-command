@@ -434,21 +434,38 @@ function specialiteSure(v: unknown, juge: Juge): string | null {
   return libre(t, 40, juge);
 }
 
-/** Une réalisation : titre (80 au plus, jugé), commune (lettres, espaces, tirets, apostrophes ; 40 au plus), année, page. */
+/**
+ * Le lieu d'une réalisation : le sigle de canton retiré (« Pully (VD) », « Lausanne, VD ») ; lettres, espaces, tirets,
+ * apostrophes, virgule, barre oblique, parenthèses (« Riaz, Bulle », « Monthey/Collombey », « Ollon (Villars) ») ; jamais de
+ * chiffre ; 40 caractères au plus. Hors forme ou marqué : vide (la réalisation reste).
+ */
+function lieuSur(v: unknown, juge: Juge): string | null {
+  if (typeof v !== "string") return null;
+  const t = v
+    .replace(CONTROLE, " ")
+    .replace(/\s*(?:\(\s*[A-Z]{2}\s*\)|,\s*[A-Z]{2})\s*$/u, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return null;
+  if (t.length > 40 || !/^\p{L}[\p{L} '’,/()-]*$/u.test(t) || marqueDePersonne(t, juge.noms)) return null;
+  return t;
+}
+
+/**
+ * Une réalisation : titre (80 au plus, jugé ; hors forme ou marqué : la réalisation est écartée et comptée), page sûre ; le lieu
+ * (lieuSur) et l'année (1950 à l'année en cours + 5 : les projets en cours comptent) deviennent vides s'ils sont hors forme.
+ */
 function realisationSure(v: unknown, juge: Juge, anneeEnCours: number): Realisation | null {
   const q = objet(v);
   const titreBrut = typeof q.titre === "string" ? q.titre.replace(CONTROLE, " ").replace(/\s+/g, " ").trim() : "";
-  const lieuBrut = typeof q.lieu === "string" ? q.lieu.replace(CONTROLE, " ").replace(/\s+/g, " ").trim() : "";
-  const lieuOk = !lieuBrut || /^[\p{L}][\p{L} '’-]{0,39}$/u.test(lieuBrut);
-  const annee = q.annee === null || q.annee === undefined ? null : entier(q.annee, 1950, anneeEnCours);
-  const anneeOk = q.annee === null || q.annee === undefined || annee !== null;
   const source = sourceSure(q.source_url);
-  if (!titreBrut || titreBrut.length > 80 || !lieuOk || !anneeOk || !source || (lieuBrut && marqueDePersonne(lieuBrut, juge.noms))) {
+  if (!titreBrut || titreBrut.length > 80 || !source) {
     if (titreBrut) juge.ecartees++;
     return null;
   }
   const titre = libre(titreBrut, 80, juge);
-  return titre ? { titre, lieu: lieuBrut || null, annee, source } : null;
+  if (!titre) return null;
+  return { titre, lieu: lieuSur(q.lieu, juge), annee: entier(q.annee, 1950, anneeEnCours + 5), source };
 }
 
 /** Les sujets et raisons de « Pas trouvé » : seulement des valeurs des listes, un par sujet. */
@@ -466,18 +483,35 @@ function nonTrouveSur(v: unknown): { sujet: SujetIA; raison: RaisonIA }[] {
   return sortie;
 }
 
-/** Ce que le registre ouvert a donné, relu : des textes bornés ; une entreprise individuelle n'a jamais qu'une localité. */
+/** Une forme de société dans une raison sociale (« SA », « AG », « Sàrl », « GmbH », « Sagl », « SNC », coopérative, fondation…). */
+const FORME_DANS_LA_RAISON =
+  /(?<![\p{L}])(?:SA|AG|S\.A\.|S[àa]rl|S\.?[àa]\.?\s?r\.?l\.?|GmbH|Sagl|SNC|KLG|KG|Ltd|Inc|SCA|SCRL|soci[ée]t[ée]|coop[ée]rative|genossenschaft|fondation|stiftung|fondazione|association|verein|associazione)(?![\p{L}])/iu;
+
+/** La localité seule d'une adresse (« Rue de l'Essai 1, 1700 Fribourg » → « Fribourg »), sans numéro. */
+function localiteSeule(adresse: string | null): string | null {
+  if (!adresse) return null;
+  const dernier = adresse.split(",").pop()?.trim() ?? "";
+  const sansNpa = dernier.replace(/^(?:CH-)?\d{4}\s+/i, "").trim();
+  return sansNpa && !/\d/.test(sansNpa) ? sansNpa : null;
+}
+
+/**
+ * Ce que le registre ouvert a donné, relu : des textes bornés. L'adresse complète seulement pour une société sûre (une forme
+ * connue qui n'est pas « entreprise individuelle » ET une forme de société dans la raison sociale) ; sinon, la localité seule
+ * (l'adresse d'une entreprise individuelle est souvent un domicile).
+ */
 function officielSur(v: unknown): Officiel | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const off = v as Record<string, unknown>;
   const forme = court(off.forme, 80);
+  const raison = court(off.raison, 200);
   const adresse = court(off.adresse, 300);
+  const societe = Boolean(forme && forme !== FORME_INDIVIDUELLE && raison && FORME_DANS_LA_RAISON.test(raison));
   return {
     ide: typeof off.ide === "string" && /^CHE-\d{3}\.\d{3}\.\d{3}$/.test(off.ide) ? off.ide : null,
-    raison: court(off.raison, 200),
+    raison,
     forme,
-    // Une raison individuelle : son adresse peut être le domicile d'une personne ; seule la localité (sans chiffre) est gardée.
-    adresse: forme === FORME_INDIVIDUELLE && adresse && /\d/.test(adresse) ? null : adresse,
+    adresse: societe ? adresse : localiteSeule(adresse),
     but: court(off.but, 1500),
     source: sourceSure(off.source),
     feuille: feuilleLue(off.feuille),
@@ -525,11 +559,14 @@ export function appliquerLesRegles(e: EntreeDuDossier, ctx: ContexteDesRegles = 
     .map((r) => realisationSure(r, juge, anneeEnCours))
     .filter((r): r is Realisation => r !== null)
     .slice(0, LIMITES.realisations);
+  const taille = tailleSure(bur.taille_min, bur.taille_max);
+  // Sans page source, la taille et les spécialités ne sont pas gardées : elles sont comptées comme écartées.
+  if (!source) juge.ecartees += specialites.length + (taille ? 1 : 0);
   const dejaEcartees = entier(e.lignesEcartees, 0, 100) ?? 0;
   return {
     version: 2,
     registre: { officiel, personnes, personnesCitees: citees },
-    bureau: { taille: source ? tailleSure(bur.taille_min, bur.taille_max) : null, specialites: source ? specialites : [], source, realisations },
+    bureau: { taille: source ? taille : null, specialites: source ? specialites : [], source, realisations },
     nonTrouve: nonTrouveSur(e.non_trouve),
     complet: e.complet === true,
     lectureGratuite: lectureGratuiteSure(e.lectureGratuite, nomDuBureau, juge),
@@ -569,8 +606,11 @@ export function validerDossier(
   return { coordonnees, entree, dossier: appliquerLesRegles(entree, { nomDuBureau, nomsConnus }) };
 }
 
-/** Toutes les pages sources d'un dossier (pour la colonne sources), sans doublon. */
-export function sourcesDuDossier(d: Dossier, coordonnees?: Rapport): string[] {
+/**
+ * Toutes les pages sources d'un dossier (pour la colonne sources), sans doublon. Des coordonnées, seulement les pages de
+ * celles qui ont été écrites sur la fiche ou proposées (« à vérifier ») : jamais la page d'une coordonnée refusée.
+ */
+export function sourcesDuDossier(d: Dossier, pagesDesCoordonnees: readonly string[] = []): string[] {
   const s = [
     d.registre.officiel?.source,
     d.registre.officiel?.feuille?.capital?.url,
@@ -580,8 +620,7 @@ export function sourcesDuDossier(d: Dossier, coordonnees?: Rapport): string[] {
     ...d.registre.personnes.map((p) => p.source),
     d.bureau.source,
     ...d.bureau.realisations.map((r) => r.source),
-    coordonnees?.email_source_url,
-    coordonnees?.telephone_source_url,
+    ...pagesDesCoordonnees,
   ].filter((x): x is string => Boolean(x));
   return [...new Set(s)].slice(0, 80);
 }
@@ -607,11 +646,16 @@ export async function lireLeRegistre(
     if (e === "muet") return { officiel: null, etat: "muet" };
     // Par le nom : seulement si le nom ne désigne qu'une entreprise du canton ET que sa localité est celle de la fiche (sinon :
     // par le n° IDE seulement).
-    const localiteFiche = searchKey(localityOf(f.address ?? null) ?? "");
+    // La localité de la fiche, sans un morceau de code postal collé devant (« 17 Fribourg », « CH-1700Fribourg »).
+    const localiteFiche = searchKey(localityOf(f.address ?? null) ?? "")
+      .replace(/^(?:ch\s*)?[\d\s]+/, "")
+      .trim();
     if (!uid) {
-      if (!f.canton || !/^[A-Z]{2}$/.test(f.canton)) return { officiel: null, etat: "sans_canton" };
       if (!localiteFiche) return { officiel: null, etat: "sans_localite" };
-      const r = await chercherAuRegistre(f.name, { canton: f.canton as never }, deps);
+      // Sans canton (ou un canton illisible) mais avec une localité : la recherche par le nom se fait dans les quatre cantons de
+      // l'application, avec la même exigence (un seul bureau à ce nom ET dans cette localité).
+      const canton = f.canton && /^[A-Z]{2}$/.test(f.canton) ? f.canton : null;
+      const r = await chercherAuRegistre(f.name, canton ? { canton: canton as never } : { romandie: true }, deps);
       if (r.etat === "muet") return { officiel: null, etat: "muet" };
       const lues = r.etat === "ok" ? r.entreprises : [];
       const cle = searchKey(nomSansMention(f.name));
@@ -697,13 +741,13 @@ export function dossierSansIA(officiel: Dossier["registre"]["officiel"], lecture
 }
 
 /** Garde un dossier (architectes_dossiers) ; une erreur est journalisée, jamais levée. Rend vrai s'il a été gardé. */
-export async function garderDossier(admin: Admin, architectId: string, rechercheId: string | null, coutUsd: number, dossier: Dossier, coordonnees?: Rapport): Promise<boolean> {
+export async function garderDossier(admin: Admin, architectId: string, rechercheId: string | null, coutUsd: number, dossier: Dossier, pagesDesCoordonnees: readonly string[] = []): Promise<boolean> {
   const { error } = await admin.from("architectes_dossiers").insert({
     architect_id: architectId,
     recherche_id: rechercheId,
     cout_usd: Math.min(100, Math.max(0, coutUsd)),
     rapport: dossier as never,
-    sources: sourcesDuDossier(dossier, coordonnees),
+    sources: sourcesDuDossier(dossier, pagesDesCoordonnees),
   });
   if (error) console.error("Recherche complète : le dossier n'a pas pu être gardé", { architectId, code: error.code ?? null });
   return !error;
@@ -711,7 +755,7 @@ export async function garderDossier(admin: Admin, architectId: string, recherche
 
 // ——— Le déroulé ———
 
-export type ResultatComplet = ResultatRecherche & { complete: true; dossierGarde?: boolean };
+export type ResultatComplet = ResultatRecherche & { complete: true; dossierGarde?: boolean; registreLu?: boolean };
 
 /** Les dépendances de la recherche complète : celles de la recherche légère, le service pour la portée complète, le registre. */
 export type DependancesCompletes = Dependances & {
@@ -865,7 +909,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
       ? await enregistrerSansIA(admin, p, vSansIA, essais, deps, { iaPasPartie: raison }, { marquerCherchee: restant.length === 0 })
       : { ...RIEN, iaPasPartie: raison };
     await garderDossierGratuit(null);
-    return { ...fait, iaPasPartie: raison, essais, complete: true, ...(refus ?? {}) };
+    return { ...fait, iaPasPartie: raison, essais, complete: true, registreLu: essaye.registre === "lu", ...(refus ?? {}) };
   };
   if (!deps.demanderComplet && !process.env.ANTHROPIC_API_KEY) return ecrireSansIA(IA_PAS_BRANCHEE);
 
@@ -905,7 +949,9 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
     // 6. Le dossier : ce que le code a lu, et l'activité de l'IA sous ses formes, par les mêmes règles qu'à la relecture.
     const dossier = appliquerLesRegles({ ...entreeDuCode, ...valide.entree, complet: true }, contexte);
     const cout = coutDe(consomme);
-    const garde = await garderDossier(admin, architectId, rechercheId, cout, dossier, valide.coordonnees);
+    // Les pages des coordonnées écrites (vérifiées) et proposées ; jamais celle d'une coordonnée refusée sans proposition.
+    const pagesDesCoordonnees = [ecrit.email ? v.email?.url : null, ecrit.telephone ? v.phone?.url : null, ...v.refusees.map((x) => x.url)].filter((x): x is string => Boolean(x) && sourceSure(x) !== null);
+    const garde = await garderDossier(admin, architectId, rechercheId, cout, dossier, pagesDesCoordonnees);
     const e = garde ? null : { code: "ecriture" };
     const res = resultatDe(p.manque, ecrit.email, ecrit.telephone);
     solde = { resultat: p.manque.length === 0 ? "trouve" : res, consomme, email: ecrit.email, telephone: ecrit.telephone, site: ecrit.site, motifs: [...v.motifs] };

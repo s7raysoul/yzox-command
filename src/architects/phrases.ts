@@ -6,6 +6,8 @@ export const dollars = (n: number) => `${n.toFixed(2).replace(".", ",")} $`;
 
 export type ResultatUneFiche = {
   found: boolean;
+  /** Le registre du commerce a été lu par l'application (recherche complète, même sans IA). */
+  registreLu?: boolean;
   foundPhone?: boolean;
   email?: string | null;
   phone?: string | null;
@@ -73,7 +75,10 @@ export function phraseRechercheUneFiche(r: ResultatUneFiche): string {
   // L'étape sans IA faite, l'IA pas partie (plafond, clé) : ce qui a été trouvé ou essayé, puis pourquoi l'IA n'est pas partie.
   if (r.iaPasPartie) {
     const vus = [r.found && r.email ? `e-mail ${r.email}` : null, r.foundPhone && r.phone ? `téléphone ${r.phone}` : null].filter(Boolean);
-    return [vus.length ? `Trouvé sans IA : ${vus.join(", ")}.` : "Rien de vérifié sans IA.", essais, propositions, r.iaPasPartie, vus.length ? "" : google].filter(Boolean).join(" ");
+    // Le registre lu (recherche complète, chemin gratuit) : le dire, plutôt que « rien ».
+    const registre = r.registreLu ? "Registre du commerce lu." : "";
+    const rien = r.registreLu ? "Pas de coordonnées vérifiées sans IA." : "Rien de vérifié sans IA.";
+    return [registre, vus.length ? `Trouvé sans IA : ${vus.join(", ")}.` : rien, essais, propositions, r.iaPasPartie, vus.length ? "" : google].filter(Boolean).join(" ");
   }
   const trouves = [r.found && r.email ? `e-mail ${r.email}` : null, r.foundPhone && r.phone ? `téléphone ${r.phone}` : null].filter(Boolean);
   const filled = r.filled ?? 0;

@@ -375,13 +375,35 @@ test("le rapport strict de la recherche complète reste sous la limite des champ
   assert.ok(n <= 16, `${n} champs « ou null » dans le rapport : le service en accepte 16 au plus`);
 });
 
-test("un lieu vide ou une année absente valent « inconnu » ; une année hors bornes ou un lieu hors forme écartent la réalisation", () => {
+test("point 1 : une réalisation n'est plus écartée pour son lieu ou son année ; le lieu et l'année hors forme deviennent vides", () => {
   const avec = (r: Record<string, unknown>) => validerDossier(rapport({ bureau: { ...rapport().bureau, realisations: [{ titre: "Halle d'essai", lieu: "", annee: null, source_url: `${SITE}/p`, ...r }] } }), { bureau: true });
-  const ok = avec({});
-  assert.ok("dossier" in ok && ok.dossier.bureau.realisations[0]?.lieu === null && ok.dossier.bureau.realisations[0]?.annee === null);
-  for (const r of [{ annee: 1800 }, { annee: 3000 }, { annee: "2019" }, { lieu: "1700 Fribourg" }, { lieu: "Fribourg, rue de l'Essai" }, { titre: "x".repeat(81) }]) {
+  const une = (r: Record<string, unknown>) => {
     const v = avec(r);
-    assert.ok("dossier" in v && v.dossier.bureau.realisations.length === 0 && v.dossier.lignesEcartees === 1, JSON.stringify(r));
+    assert.ok("dossier" in v);
+    return "dossier" in v ? { r: v.dossier.bureau.realisations[0], ecartees: v.dossier.lignesEcartees } : null;
+  };
+  const annee = new Date().getFullYear();
+  for (const [lieu, attendu] of [
+    ["Pully (VD)", "Pully"],
+    ["Lausanne, VD", "Lausanne"],
+    ["Riaz, Bulle", "Riaz, Bulle"],
+    ["Monthey/Collombey", "Monthey/Collombey"],
+    ["Ollon (Villars)", "Ollon (Villars)"],
+    ["1700 Fribourg", null],
+    ["Fribourg, rue de l'Essai 3", null],
+    ["x".repeat(41), null],
+  ] as const) {
+    const x = une({ lieu });
+    assert.equal(x?.r?.titre, "Halle d'essai", lieu);
+    assert.equal(x?.r?.lieu, attendu, lieu);
+  }
+  for (const [a, attendu] of [[annee + 1, annee + 1], [annee + 5, annee + 5], [annee + 6, null], [1800, null], ["2019", null], [null, null]] as const) {
+    assert.equal(une({ annee: a })?.r?.annee, attendu, String(a));
+  }
+  // Le titre reste jugé : trop long ou marqué, la réalisation est écartée et comptée.
+  for (const titre of ["x".repeat(81), "Villa Exemplo Jean, de Bulle, à Pully"]) {
+    const v = avec({ titre });
+    assert.ok("dossier" in v && v.dossier.bureau.realisations.length === 0 && v.dossier.lignesEcartees === 1, titre);
   }
 });
 
@@ -594,8 +616,11 @@ test("I2 registre : un état par cas (lu, pas d'entrée, plusieurs, pas de répo
   let appels = 0;
   const jamais = (async () => (appels++, new Response("{}"))) as unknown as typeof fetch;
   assert.equal((await lireLeRegistre({ ...f("Quidam Sans Sàrl"), address: null }, { fetch: jamais })).etat, "sans_localite");
-  assert.equal((await lireLeRegistre({ ...f("Quidam Sans Sàrl"), canton: null }, { fetch: jamais })).etat, "sans_canton");
   assert.equal(appels, 0, "rien n'est cherché sans localité");
+  // Point 6a : sans canton mais avec une localité, le registre est cherché quand même (dans les quatre cantons, par le nom et la
+  // localité) ; un code postal collé devant la localité est retiré.
+  assert.equal((await lireLeRegistre({ name: "Quidam Romand Sàrl", canton: null, address: "Rue de l'Essai 1, 1700 Fribourg" }, { fetch: lecture([ligne("Fribourg", 1, "Quidam Romand Sàrl")]) })).etat, "lu");
+  assert.equal((await lireLeRegistre({ name: "Quidam Colle Sàrl", canton: "FR", address: "Rue de l'Essai 1, 17 00 Fribourg" }, { fetch: lecture([ligne("Fribourg", 1, "Quidam Colle Sàrl")]) })).etat, "lu");
   // Jusqu'au dossier et à la carte.
   const phrases: Record<string, RegExp> = {
     absent: /Registre du commerce : pas d&#x27;entrée à ce nom\./,
@@ -706,4 +731,68 @@ test("B1 : la note de l'IA n'est ni dans le dossier, ni dans le résultat de la 
   assert.ok(!JSON.stringify(r).includes("Exemplo"));
   assert.ok(!JSON.stringify(b.tables.architectes_dossiers).includes("Exemplo"));
   assert.ok(!("note" in r) || !r.note);
+});
+
+// ——— Septième relecture ———
+
+test("point 4 : une entreprise individuelle, une forme inconnue ou une raison sans forme de société : la localité seule", () => {
+  const off = (forme: string | null, raison: string) =>
+    appliquerLesRegles({ officiel: { ide: "CHE-123.456.789", raison, forme, adresse: "Chemin de l'Essai 3, 1630 Bulle", but: null, source: null } }).registre.officiel?.adresse;
+  assert.equal(off("Société à responsabilité limitée", "Zorglub Architectes Sàrl"), "Chemin de l'Essai 3, 1630 Bulle");
+  assert.equal(off("Société anonyme", "Quidam Bâtisseurs SA"), "Chemin de l'Essai 3, 1630 Bulle");
+  assert.equal(off("Entreprise individuelle", "Exemplo Jean, architecte"), "Bulle");
+  assert.equal(off(null, "Exemplo Jean, architecte"), "Bulle");
+  assert.equal(off("Société anonyme", "Exemplo Jean architecte"), "Bulle", "une raison sans forme de société");
+  assert.equal(off("Fondation", "Fondation Quidam pour l'habitat"), "Chemin de l'Essai 3, 1630 Bulle");
+});
+
+test("point 5 : la colonne sources ne garde que les pages des coordonnées écrites ou proposées", async () => {
+  // Le téléphone est déjà sur la fiche : celui de l'IA n'est ni vérifié, ni écrit, ni proposé ; sa page ne va pas dans les sources.
+  const b = fauxClient({ architects: [fiche({ phone: "026 000 99 99" })] }, { budgetUsd: 5 });
+  const autre = "https://www.autre-page.ch/equipe";
+  const r = rapport({ coordonnees: { ...rapport().coordonnees, telephone: "026 000 55 55", telephone_source_url: autre } });
+  await chercherToutSurLeBureau(b.client, "a1", deps(r));
+  const sources = (b.tables.architectes_dossiers?.[0]?.sources ?? []) as string[];
+  assert.ok(!sources.includes(autre), sources.join(" "));
+  // L'e-mail écrit : sa page y est.
+  assert.ok(sources.includes(`${SITE}/contact`), sources.join(" "));
+});
+
+test("point 6b : « Ce qui a été consulté » a son titre ; « Pas trouvé » ne dit que ce qui manque", () => {
+  const d = appliquerLesRegles({ essaye: { registre: "lu", feuille: "lue", publications: 1 }, complet: false, lectureGratuite: "Site déjà connu : zorglub-architectes.ch." });
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: null, gratuit: { dossier: d, le: "2026-12-04T10:00:00Z", coutUsd: 0 } }));
+  const consulte = html.indexOf("Ce qui a été consulté");
+  const pasTrouve = html.indexOf("Pas trouvé");
+  assert.ok(consulte > 0);
+  assert.ok(html.indexOf("Registre du commerce : lu.") > consulte, "sous « Ce qui a été consulté »");
+  // « Pas trouvé » (s'il y est) vient avant et ne contient pas « lu. ».
+  if (pasTrouve > 0) assert.ok(pasTrouve < consulte && !html.slice(pasTrouve, consulte).includes("Registre du commerce : lu."));
+});
+
+test("point 6c : après une recherche gratuite où le registre a été lu, le message le dit", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
+  const r = await chercherToutSurLeBureau(b.client, "a1", deps(rapport()));
+  assert.match(phraseRechercheUneFiche(r), /^Registre du commerce lu\. Pas de coordonnées vérifiées sans IA\./);
+});
+
+test("point 6d : les cinq états de « Associés et parts » à l'écran ; avec des personnes affichées, pas de phrase", () => {
+  const carte = (e: Parameters<typeof appliquerLesRegles>[0]) =>
+    renderToStaticMarkup(createElement(CeQuOnSait, { complet: null, gratuit: { dossier: appliquerLesRegles({ officiel: { ide: "CHE-123.456.789", raison: "Zorglub Architectes Sàrl" }, vaudois: true, ...e }), le: "2026-12-04T10:00:00Z", coutUsd: 0 } }));
+  const lue = { registre: "lu", feuille: "lue", publications: 1 };
+  assert.match(carte({ essaye: lue }), /Associés et parts : <\/span>pas trouvés dans les publications lues\./);
+  assert.match(carte({ essaye: lue, personnesCitees: 2 }), /Associés et parts : <\/span>cités dans les publications, pas repris\./);
+  assert.match(carte({ essaye: { ...lue, feuille: "aucune" } }), /Associés et parts : <\/span>aucune publication à la Feuille officielle depuis 2018\./);
+  assert.match(carte({ essaye: { ...lue, feuille: "muette" } }), /Associés et parts : <\/span>la Feuille officielle n&#x27;a pas répondu\./);
+  assert.match(carte({ essaye: { registre: "absent", feuille: "pas_lue", publications: 0 } }), /Associés et parts : <\/span>pas de n° IDE connu, aucune publication lue\./);
+  const avecPersonnes = carte({ essaye: lue, personnes: [{ nom: "Essai, Anne", fonction: "associée gérante", parts: "", signature: "", source: FOSC_ESSAI.capital!.url }] });
+  assert.ok(avecPersonnes.includes("Essai, Anne") && !avecPersonnes.includes("Associés et parts"));
+  // Le bureau vaudois : la ligne « Extrait vaudois » et la phrase des associés ensemble.
+  assert.match(carte({ essaye: lue }), /Extrait vaudois : /);
+});
+
+test("point 7 : « participation citoyenne » reste ; « citoyen de Bulle » est une marque ; spécialités sans page source comptées", () => {
+  const v = validerDossier(rapport({ bureau: { ...rapport().bureau, specialites: ["participation citoyenne", "logement"] } }), { bureau: true });
+  assert.ok("dossier" in v && v.dossier.bureau.specialites.includes("participation citoyenne"));
+  const sansPage = validerDossier(rapport({ bureau: { ...rapport().bureau, source_url: null, specialites: ["logement", "rénovation"], taille_min: 8, realisations: [] } }), { bureau: true });
+  assert.ok("dossier" in sansPage && sansPage.dossier.bureau.specialites.length === 0 && sansPage.dossier.lignesEcartees === 3);
 });

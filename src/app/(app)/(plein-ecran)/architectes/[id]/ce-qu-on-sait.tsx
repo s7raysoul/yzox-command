@@ -226,20 +226,27 @@ export function CeQuOnSait({
           </ul>
         </Rubrique>
       )}
+      {/* Ce qui a été essayé et lu : sous son propre titre (jamais sous « Pas trouvé », qui ne dit que ce qui manque). */}
+      {(essais.length > 0 || (lecture && leLecture)) && (
+      <Rubrique titre="Ce qui a été consulté">
+        <div className="space-y-1 text-second text-encre-2">
+          {essais.map((e) => (
+            <p key={e}>{e}</p>
+          ))}
+          {lecture && leLecture && (
+            <p className="[overflow-wrap:anywhere]">
+              Site lu sans IA le {longDate(leLecture)} : {lecture}
+            </p>
+          )}
+        </div>
+      </Rubrique>
+      )}
       <div className="space-y-1 border-t border-filet px-[18px] py-3 text-second text-encre-2">
-        {essais.map((e) => (
-          <p key={e}>{e}</p>
-        ))}
         {(complet?.dossier.lignesEcartees ?? 0) > 0 && (
           <p>
             {complet!.dossier.lignesEcartees === 1
               ? "1 élément de la recherche écarté : hors des formes permises, ou il parlait d'une personne."
               : `${complet!.dossier.lignesEcartees} éléments de la recherche écartés : hors des formes permises, ou ils parlaient d'une personne.`}
-          </p>
-        )}
-        {lecture && leLecture && (
-          <p className="[overflow-wrap:anywhere]">
-            Site lu sans IA le {longDate(leLecture)} : {lecture}
           </p>
         )}
         {complet ? (

@@ -30,7 +30,7 @@ const ORIGINE_DU_REGISTRE = new RegExp(String.raw`[,(]\s*${ORIGINE}\s*,?\s*${DOM
  * « demeure historique » et « Heimatschutz » sont des mots du métier, jamais des marques.
  */
 const MOTS_DE_PERSONNE =
-  /domicil|wohnhaft|wohnsitz|wohnort|originaire|ressortissant|staatsangeh|cittadin|nationalit|attinente|heimat(?:ort|gemeinde|berechtigt)|b[uü]rgerort|(?:habit(?:e|ent|ait|ant)|demeur(?:e|ent|ait|ant)|r[ée]sid(?:e|ent|ait|ant|ente))\s+(?:à|a|au|aux|en|dans)\s|resident[ei]?\s+(?:a|ad|in)\s|wohnt\s+in\s|abitant[ei]?\s+(?:a|ad|in)\s|citoyen|binational|double[- ]national|\(at\)|\[at\]|arobase/i;
+  /domicil|wohnhaft|wohnsitz|wohnort|originaire|ressortissant|staatsangeh|cittadin|nationalit|attinente|heimat(?:ort|gemeinde|berechtigt)|b[uü]rgerort|(?:habit(?:e|ent|ait|ant)|demeur(?:e|ent|ait|ant)|r[ée]sid(?:e|ent|ait|ant|ente))\s+(?:à|a|au|aux|en|dans)\s|resident[ei]?\s+(?:a|ad|in)\s|wohnt\s+in\s|abitant[ei]?\s+(?:a|ad|in)\s|citoyen(?:ne)?s?\s+d(?:e|u|es|['’])\s*\p{Lu}|,\s*citoyen|binational|double[- ]national|\(at\)|\[at\]|arobase/iu;
 /** Un numéro de portable écrit sans son 0 (« 79 123 45 67 », « 791234567 »). */
 const PORTABLE_SANS_ZERO = /(?<![\d+])7[5-9][\s./-]?\d{3}[\s./-]?\d{2}[\s./-]?\d{2}(?!\d)/;
 /**
