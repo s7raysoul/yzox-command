@@ -5,7 +5,6 @@ import { cache } from "react";
 import { lieuDeLaFiche, natureLue, retourVersLaListe } from "@/architects/carnet";
 import { localityOf } from "@/architects/normalize";
 import { coutAuPireComplet, dossierLu, phrasePlafondComplet, rechercheCompleteRecente } from "@/architects/dossier";
-import { dollars } from "@/architects/phrases";
 import { phraseDerniereRecherche } from "@/architects/phrases";
 import { phrasePlafondAZero, plafondDuMois, resteDuMois } from "@/architects/plafond";
 import { isAdmin } from "@/lib/auth";
