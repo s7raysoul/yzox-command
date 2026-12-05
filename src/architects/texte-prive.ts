@@ -24,9 +24,13 @@ export const DOMICILE_DIT = new RegExp(
 const ORIGINE_ET_DOMICILE_ENSEMBLE = new RegExp(String.raw`(?<![\p{L}])(?:de et à|de et a|d['’]origine et domicili[ée]e? à|von und in|da e a|di e a)\s+${LIEU}`, "iu");
 /** La forme du registre : une origine suivie d'un domicile, APRÈS une virgule ou une parenthèse (« , de Bulle, à Pully »). */
 const ORIGINE_DU_REGISTRE = new RegExp(String.raw`[,(]\s*${ORIGINE}\s*,?\s*${DOMICILE}`, "u");
-/** Un domicile dit seul après la virgule du registre (« Exemplo Jean, à Pully, associé » : pas une préposition de lieu libre). */
+/**
+ * Les mots qui disent le domicile, l'origine ou la nationalité d'une personne. « habite à », « demeurant à », « résidant à »
+ * ne comptent que suivis de leur préposition : « habitat collectif », « immeuble résidentiel », « résidence secondaire »,
+ * « demeure historique » et « Heimatschutz » sont des mots du métier, jamais des marques.
+ */
 const MOTS_DE_PERSONNE =
-  /domicil|wohnhaft|wohnsitz|wohnort|resident|originaire|ressortissant|staatsangeh|cittadin|nationalit|attinente|heimatort|heimat|b[uü]rgerort|habit|demeur|r[ée]sid|wohnt|abitant|citoyen|binational|double[- ]national|\(at\)|\[at\]|arobase/i;
+  /domicil|wohnhaft|wohnsitz|wohnort|originaire|ressortissant|staatsangeh|cittadin|nationalit|attinente|heimat(?:ort|gemeinde|berechtigt)|b[uü]rgerort|(?:habit(?:e|ent|ait|ant)|demeur(?:e|ent|ait|ant)|r[ée]sid(?:e|ent|ait|ant|ente))\s+(?:à|a|au|aux|en|dans)\s|resident[ei]?\s+(?:a|ad|in)\s|wohnt\s+in\s|abitant[ei]?\s+(?:a|ad|in)\s|citoyen|binational|double[- ]national|\(at\)|\[at\]|arobase/i;
 /** Un numéro de portable écrit sans son 0 (« 79 123 45 67 », « 791234567 »). */
 const PORTABLE_SANS_ZERO = /(?<![\d+])7[5-9][\s./-]?\d{3}[\s./-]?\d{2}[\s./-]?\d{2}(?!\d)/;
 /**
@@ -107,7 +111,7 @@ const PRIVE: RegExp[] = [
   /(?<![\d'’]|CHF\s?|Fr\.\s?)[1-9]\d{3}\s+(?!Stamm|Aktie|Namen|Inhaber|Anteil|Partizipation|Quot|Azion)[A-ZÀ-Ü][a-zà-ü][A-Za-zÀ-ü-]+/,
   /(?:\+|00)\s*41[\s\d.()-]{8,}|(?<!\d)0\d{2}[\s./-]?\d{3}[\s./-]?\d{2}[\s./-]?\d{2}(?!\d)/,
   /@/,
-  /domicil|originaire|ressortissant|heimat|wohnhaft|wohnort|wohnsitz|b[uü]rgerort|staatsangeh/i,
+  /domicil|originaire|ressortissant|heimat(?:ort|gemeinde|berechtigt)|wohnhaft|wohnort|wohnsitz|b[uü]rgerort|staatsangeh/i,
   // « ch. de l'Essai 3 », « av. de la Gare 5 » aussi : l'abréviation finit par un point (pas de limite de mot après lui).
   /(?:\b(?:rue|route|chemin|avenue|place|impasse|quai|boulevard|all[ée]e|sentier)\b|\b(?:ch|av|rte|bd)\.|\b(?:rte|bd)\b)[^,;]{1,40}\d/i,
   /\b[a-zäöü]+(?:strasse|str\.|weg|gasse|platz)\s*\d/i,

@@ -85,14 +85,14 @@ test("B : les formes permises passent ; ce qui ne parle pas d'une personne reste
 
 test("B4 spécialités : 40 caractères au plus, sans chiffre, @, virgule, point-virgule ni deux-points ; dix au plus", () => {
   const v = validerDossier(
-    { coordonnees: {}, bureau: { taille_min: null, taille_max: null, specialites: ["logement", "rénovation", "x".repeat(41), "écoles 2020", "a@b", "a, b", "a; b", "a: b", "habitat collectif", ...Array.from({ length: 12 }, (_, i) => `domaine ${"abcdefghijkl"[i]}`)], source_url: SOURCE, realisations: [] }, non_trouve: [] },
+    { coordonnees: {}, bureau: { taille_min: null, taille_max: null, specialites: ["logement", "rénovation", "x".repeat(41), "écoles 2020", "a@b", "a, b", "a; b", "a: b", ...Array.from({ length: 12 }, (_, i) => `domaine ${"abcdefghijkl"[i]}`)], source_url: SOURCE, realisations: [] }, non_trouve: [] },
     { bureau: true },
   );
   assert.ok("dossier" in v);
   if (!("dossier" in v)) return;
   assert.deepEqual(v.dossier.bureau.specialites.slice(0, 2), ["logement", "rénovation"]);
   assert.equal(v.dossier.bureau.specialites.length, 10);
-  for (const x of ["x".repeat(41), "écoles 2020", "a@b", "a, b", "a; b", "a: b", "habitat collectif"]) assert.ok(!v.dossier.bureau.specialites.includes(x), x);
+  for (const x of ["x".repeat(41), "écoles 2020", "a@b", "a, b", "a; b", "a: b"]) assert.ok(!v.dossier.bureau.specialites.includes(x), x);
 });
 
 test("B2 « Pas trouvé » : seulement des sujets et raisons des listes ; la phrase est celle du code", () => {
@@ -137,6 +137,8 @@ test("B6 second rideau : un nom d'associé dans « Saint-Martin » ou « Jean-Ja
   assert.ok(marqueDePersonne("Exemplo (1975), associé", ["Exemplo"]));
   for (const t of ["ch. de l'Essai 3", "av. de la Gare 5"]) assert.ok(textePrive(t), t);
   for (const t of ["il habite à Pully", "demeurant à Bulle", "résidant à Marly", "wohnt in Bern", "abitante a Lugano", "citoyen de Bulle", "jean [at] exemplo.ch", "jean arobase exemplo", "79 123 45 67"]) assert.ok(marqueDePersonne(t), t);
+  // Les mots du métier ne sont jamais des marques : « habitat », « résidentiel », « résidence », « demeure », « Heimatschutz ».
+  for (const t of ["habitat collectif", "habitat groupé", "immeuble résidentiel", "résidence secondaire", "résidence pour seniors", "demeure historique", "rénovation d'une demeure", "Heimatschutz", "habitation individuelle", "Residenza Parco"]) assert.ok(!marqueDePersonne(t), t);
 });
 
 test("B7 par propriété : vingt phrases de registre croisées (trois langues) dans CHAQUE champ du rapport : rien n'arrive en base ni à l'écran", () => {
