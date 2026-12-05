@@ -242,7 +242,8 @@ export default async function ArchitectPage({
   const plafond = aChercher && !rechercheEnCours ? await plafondDuMois(createAdminClient()) : null;
   // Les derniers dossiers : la dernière recherche complète, et la dernière lecture gratuite plus récente qu'elle.
   const lu = (x: { rapport: unknown; cherche_le: string; cout_usd: number } | undefined) => {
-    const dossier = x ? dossierLu(x.rapport) : null;
+    // Relu par les mêmes règles qu'à l'écriture, avec le nom de la fiche (les adresses essayées d'un ancien dossier sont revues).
+    const dossier = x ? dossierLu(x.rapport, { nomDuBureau: architect.name }) : null;
     return x && dossier ? { dossier, le: x.cherche_le, coutUsd: Number(x.cout_usd) } : null;
   };
   const dossierComplet = lu(dossiersComplets?.[0]);
@@ -260,7 +261,9 @@ export default async function ArchitectPage({
     nature !== "bureau" || plafond === null ? null : plafondAZero ? "le plafond du mois est à 0 $." : phrasePlafond;
   // Seul un administrateur règle le plafond : le lien « Régler le plafond » n'est montré qu'à lui (un membre arriverait sur un
   // formulaire grisé) ; les autres lisent « Un administrateur peut régler le plafond dans les Réglages. ».
-  const admin = plafondAZero || plafondCourt ? await isAdmin(supabase, (await requireUser()).user.id) : false;
+  // Lu dès que le bouton de recherche est montré (une lecture légère du profil, par sa clé) : un refus au clic (« plafond
+  // atteint » entre-temps) garde aussi le lien « Régler le plafond » pour un administrateur.
+  const admin = !lieu?.ne_plus_contacter && !rechercheEnCours ? await isAdmin(supabase, (await requireUser()).user.id) : false;
   const reglerLePlafond = `/parametres?retour=${encodeURIComponent(`/architectes/${id}`)}#coordonnees`;
   // Les codes du plafond dans l'adresse ne servent plus : c'est le plafond réel qui parle.
   const raisonAffichee = pasDeRecherche && !PHRASES_PAS_DE_RECHERCHE[pasDeRecherche].reglages ? pasDeRecherche : null;

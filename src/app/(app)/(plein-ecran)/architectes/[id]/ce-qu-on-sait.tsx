@@ -1,4 +1,4 @@
-import { type Dossier, type EssaisDuRegistre, type FeuilleDuDossier } from "@/architects/dossier";
+import { lignesPasTrouve, phraseNonTrouve, phraseTaille, type Dossier, type EssaisDuRegistre, type FeuilleDuDossier } from "@/architects/dossier";
 import { dollars } from "@/architects/phrases";
 import { longDate } from "@/lib/format";
 
@@ -126,14 +126,14 @@ function LigneNonTrouve({ t }: { t: string }) {
 export type DossierAffiche = { dossier: Dossier; le: string; coutUsd: number | null };
 
 /**
- * Ce que l'application sait de ce bureau, sous les coordonnées de la carte « Ce qu'on sait de ce bureau » (v4.13) :
- *   - « Registre du commerce » : ce que l'application a lu elle-même au registre ouvert (raison, IDE, forme, adresse, but) et
- *     dans la Feuille officielle suisse du commerce (capital, inscription),
- *     puis ce que la recherche complète a trouvé (capital, inscription, siège, associés et gérants avec leurs parts, un par
- *     ligne ; jamais pour une fiche « ne plus contacter ») ;
- *   - « Le bureau » : spécialités, réalisations ;
- *   - « Pas trouvé » ;
- *   - la lecture gratuite du site (« Site lu sans IA le … »), durable, et la date et le coût de la recherche complète.
+ * Ce que l'application sait de ce bureau, sous les coordonnées de la carte « Ce qu'on sait de ce bureau » (v4.13, sixième
+ * relecture : seulement des formes permises, d'où vient chaque ligne est fixé) :
+ *   - « Registre du commerce » : uniquement ce que le CODE a lu : registre ouvert (raison, IDE, forme, adresse, but), Feuille
+ *     officielle (radiation, faillite, capital, inscription, avec leur publication) et les personnes inscrites qu'il y a lues
+ *     (nom, fonction, parts, signature ; jamais pour une fiche « ne plus contacter ») ;
+ *   - « Le bureau » : ce que l'IA a rendu sous ses formes : taille (écrite par le code), spécialités, réalisations ;
+ *   - « Pas trouvé » : des phrases écrites par le code (registre d'après ses lectures, activité d'après les codes de l'IA) ;
+ *   - ce qui a été essayé, la lecture gratuite du site, la date et le coût de la recherche complète.
  * Tout est du texte (échappé par React) ; les liens viennent de sources validées (http(s), publiques, jamais un site interdit).
  */
 export function CeQuOnSait({
@@ -152,26 +152,21 @@ export function CeQuOnSait({
 }) {
   const d = complet?.dossier ?? gratuit?.dossier;
   if (!d) return null;
-  const r = complet?.dossier.registre ?? null;
-  const o = gratuit?.dossier.registre.officiel ?? complet?.dossier.registre.officiel ?? null;
+  // Le registre : la lecture du code la plus récente (le dossier gratuit plus récent, sinon celui de la recherche complète).
+  const registre = (gratuit ?? complet)!.dossier;
+  const o = registre.registre.officiel;
+  const f = o?.feuille ?? null;
+  const personnes = masquerPersonnes ? [] : registre.registre.personnes;
   const b = complet?.dossier.bureau ?? null;
-  const personnes = masquerPersonnes ? [] : (r?.personnes ?? []);
+  const taille = b ? phraseTaille(b.taille) : null;
   const lecture = gratuit?.dossier.lectureGratuite ?? complet?.dossier.lectureGratuite ?? null;
   const leLecture = gratuit?.dossier.lectureGratuite ? gratuit.le : complet?.le;
-  const f = o?.feuille ?? null;
-  const essais = phrasesDesEssais(gratuit?.dossier.essaye ?? complet?.dossier.essaye);
-  const champsIA: [string, string | null | undefined][] = r
-    ? [
-        ["Forme", r.forme],
-        // Le capital et l'inscription lus par le code dans la Feuille officielle passent avant ceux de l'IA.
-        ["Capital", f?.capital ? null : r.capital],
-        ["Inscription", f?.inscription ? null : r.dateInscription],
-        ["Siège", r.siege],
-      ]
-    : [];
+  const essais = phrasesDesEssais(registre.essaye);
+  // « Pas trouvé » : celles du registre (d'après la lecture du code la plus récente), puis celles de l'activité (recherche complète).
+  const pasTrouve = [...lignesPasTrouve({ ...registre, nonTrouve: [] }), ...(complet ? complet.dossier.nonTrouve.map(phraseNonTrouve) : [])];
   return (
     <>
-      {(o || champsIA.some((c) => c[1]) || personnes.length > 0) && (
+      {(o || personnes.length > 0) && (
         <Rubrique titre="Registre du commerce">
           {o && (
             <>
@@ -179,7 +174,7 @@ export function CeQuOnSait({
                 lignes={[
                   ["Raison sociale", o.raison],
                   ["N° IDE", o.ide],
-                  ["Forme", r?.forme ? null : o.forme],
+                  ["Forme", o.forme],
                   ["Adresse", o.adresse],
                   ["But", o.but],
                 ]}
@@ -188,39 +183,33 @@ export function CeQuOnSait({
               {f && <Feuille f={f} />}
             </>
           )}
-          {champsIA.some((c) => c[1]) && (
-            <>
-              <Lignes lignes={champsIA} />
-              <VuSur url={r?.source ?? null} />
-            </>
-          )}
           {personnes.length > 0 && (
             <ul className="space-y-1.5">
               {personnes.map((p, i) => (
                 <li key={i} className="text-courant text-encre [overflow-wrap:anywhere]">
                   <span className="font-semibold">{p.nom}</span>
                   <span>, {[p.fonction, p.parts, p.signature].filter(Boolean).join(", ")}</span>
-                  {p.source !== r?.source && <VuSur url={p.source} />}
+                  <VuSur url={p.source} libelle="publié dans la Feuille officielle :" />
                 </li>
               ))}
             </ul>
           )}
         </Rubrique>
       )}
-      {b && (b.taille || b.specialites.length > 0 || b.realisations.length > 0) && (
+      {b && (taille || b.specialites.length > 0 || b.realisations.length > 0) && (
         <Rubrique titre="Le bureau">
           <Lignes
             lignes={[
-              ["Taille", b.taille],
+              ["Taille", taille],
               ["Spécialités", b.specialites.length ? b.specialites.join(", ") : null],
             ]}
           />
-          {(b.taille || b.specialites.length > 0) && <VuSur url={b.source} />}
+          {(taille || b.specialites.length > 0) && <VuSur url={b.source} />}
           {b.realisations.length > 0 && (
             <ul className="space-y-1.5">
               {b.realisations.map((x, i) => (
                 <li key={i} className="text-courant text-encre [overflow-wrap:anywhere]">
-                  {[x.titre, x.lieu, x.annee].filter(Boolean).join(", ")}
+                  {[x.titre, x.lieu, x.annee ? String(x.annee) : null].filter(Boolean).join(", ")}
                   <VuSur url={x.source} />
                 </li>
               ))}
@@ -228,10 +217,10 @@ export function CeQuOnSait({
           )}
         </Rubrique>
       )}
-      {complet && complet.dossier.nonTrouve.length > 0 && (
+      {pasTrouve.length > 0 && (
         <Rubrique titre="Pas trouvé">
           <ul className="space-y-1">
-            {complet.dossier.nonTrouve.map((t, i) => (
+            {pasTrouve.map((t, i) => (
               <LigneNonTrouve key={i} t={t} />
             ))}
           </ul>
@@ -244,8 +233,8 @@ export function CeQuOnSait({
         {(complet?.dossier.lignesEcartees ?? 0) > 0 && (
           <p>
             {complet!.dossier.lignesEcartees === 1
-              ? "1 ligne de la recherche écartée : elle parlait d'une personne."
-              : `${complet!.dossier.lignesEcartees} lignes de la recherche écartées : elles parlaient d'une personne.`}
+              ? "1 élément de la recherche écarté : hors des formes permises, ou il parlait d'une personne."
+              : `${complet!.dossier.lignesEcartees} éléments de la recherche écartés : hors des formes permises, ou ils parlaient d'une personne.`}
           </p>
         )}
         {lecture && leLecture && (

@@ -26,21 +26,34 @@ const ORIGINE_ET_DOMICILE_ENSEMBLE = new RegExp(String.raw`(?<![\p{L}])(?:de et 
 const ORIGINE_DU_REGISTRE = new RegExp(String.raw`[,(]\s*${ORIGINE}\s*,?\s*${DOMICILE}`, "u");
 /** Un domicile dit seul après la virgule du registre (« Exemplo Jean, à Pully, associé » : pas une préposition de lieu libre). */
 const MOTS_DE_PERSONNE =
-  /domicil|wohnhaft|wohnsitz|wohnort|resident|originaire|ressortissant|staatsangeh|cittadin|nationalit|attinente|heimatort|heimat|b[uü]rgerort/i;
-/** Une nationalité après une virgule (« , Français », « , française », « , de nationalité italienne »). */
-const NATIONALITE_APRES_VIRGULE = new RegExp(
-  String.raw`,\s*(?:de nationalité\s+)?(?:fran[çc]aise?|suisses?|allemande?|italienne?|portugaise?|espagnole?|belges?|autrichienne?|britannique|am[ée]ricaine?|kosovare?|serbe|croate|turque?|marocaine?|tunisienne?|alg[ée]rienne?|br[ée]silienne?|polonaise?|roumaine?|albanaise?|bosniaque|macédonienne?|érythr[ée]enne?|syrienne?|chinoise?|russe|ukrainienne?|deutsche[rn]?|schweizer(?:in)?|italienische[rn]?|franz[öo]sische[rn]?|[öo]sterreichische[rn]?|portugiesische[rn]?|spanische[rn]?|italian[oa]|svizzer[oa]|tedesc[oa]|frances[ei])(?![\p{L}])`,
-  "iu",
-);
+  /domicil|wohnhaft|wohnsitz|wohnort|resident|originaire|ressortissant|staatsangeh|cittadin|nationalit|attinente|heimatort|heimat|b[uü]rgerort|habit|demeur|r[ée]sid|wohnt|abitant|citoyen|binational|double[- ]national|\(at\)|\[at\]|arobase/i;
+/** Un numéro de portable écrit sans son 0 (« 79 123 45 67 », « 791234567 »). */
+const PORTABLE_SANS_ZERO = /(?<![\d+])7[5-9][\s./-]?\d{3}[\s./-]?\d{2}[\s./-]?\d{2}(?!\d)/;
+/**
+ * Les mots de nationalité (sixième relecture), en français, allemand et italien, avec leurs féminins et pluriels : la liste
+ * fermée des gentilés en « -ien(ne) », « -ais(e) », « -ois(e) »… les plus courants en Suisse, plus « binational », « double
+ * national ». Une liste, pas un motif général : « technicien », « ancien », « lien » ne sont pas des nationalités.
+ */
+export const MOTS_NATIONALITE = String.raw`(?:fran[çc]ais|suisse|allemand|italien|portugais|espagnol|belge|autrichien|britannique|anglais|am[ée]ricain|kosovar|serbe|croate|bosnien|bosniaque|mac[ée]donien|mont[ée]n[ée]grin|slov[èe]ne|slovaque|tch[èe]que|hongrois|roumain|bulgare|grec(?:que)?|turc|turque|kurde|albanais|polonais|russe|ukrainien|bi[ée]lorusse|marocain|tunisien|alg[ée]rien|[ée]gyptien|libanais|syrien|irakien|iranien|afghan|pakistanais|indien|sri-lankais|tamoul|chinois|japonais|cor[ée]en|vietnamien|cambodgien|tha[ïi]landais|philippin|br[ée]silien|argentin|chilien|colombien|p[ée]ruvien|bolivien|[ée]quatorien|v[ée]n[ée]zu[ée]lien|mexicain|canadien|australien|[ée]rythr[ée]en|[ée]thiopien|somalien|soudanais|nig[ée]rian|nig[ée]rien|camerounais|congolais|ivoirien|s[ée]n[ée]galais|guin[ée]en|malien|mauritanien|luxembourgeois|n[ée]erlandais|hollandais|danois|su[ée]dois|norv[ée]gien|finlandais|irlandais|[ée]cossais|islandais|liechtensteinois|mon[ée]gasque|binational|double[- ]national|deutsch|schweizer(?:isch)?|italienisch|franz[öo]sisch|[öo]sterreichisch|portugiesisch|spanisch|t[üu]rkisch|serbisch|kroatisch|kosovarisch|albanisch|polnisch|britisch|amerikanisch|niederl[äa]ndisch|italian|svizzer|tedesc|frances|portoghes|spagnol)(?:e|ne|en|es|nes|er|in|innen|a|o|i|he)?s?`;
+
+/** Une nationalité après une virgule (« , Français », « , brésilienne », « , de nationalité italienne »). */
+const NATIONALITE_APRES_VIRGULE = new RegExp(String.raw`,\s*(?:de nationalité\s+)?${MOTS_NATIONALITE}(?![\p{L}])`, "iu");
 /** Une naissance ou un âge (« né le », « née à », « geb. », « geboren », « nato il », « Jahrgang », « âgé de 51 ans »). */
 const NAISSANCE = /(?<![\p{L}])(?:n[ée]e?\s+(?:le|en|à|a)(?![\p{L}])|geb\.|geboren|nat[oa]\s+(?:il|a|nel)(?![\p{L}])|jahrgang|[âa]g[ée]e?\s+de\s+\d)/iu;
 /** Une année seule entre parenthèses après un nom (« Exemplo Jean (1975) »). */
-const ANNEE_APRES_UN_NOM = /\p{Lu}[\p{L}'’-]+\s*\(\s*(?:19|20)\d{2}\s*\)/u;
+/**
+ * Une fonction ou des parts du registre dans un texte libre (« associé gérant », « Gesellschafter », « parts sociales ») : un
+ * texte d'activité ne parle pas des personnes inscrites.
+ */
+const FONCTION_DU_REGISTRE =
+  /associ[ée]e?s?[\s-]+g[ée]rante?s?|\bg[ée]rante?s?\b|administrat(?:eur|rice)s?|gesellschafter|gesch[äa]ftsf[üu]hrer|verwaltungsrat|zeichnungsberecht|unterschrift|signature (?:individuelle|collective)|soci[oa] gerente|\bgerente\b|amministrat(?:ore|rice)|parts sociales|stammanteil/i;
 
 /** Le nom de famille d'une personne connue du dossier, suivi dans la même ligne d'une virgule ou d'une parenthèse. */
 function nomSuiviDuRegistre(t: string, noms: readonly string[]): boolean {
   return noms.some((n) => {
-    const i = t.search(new RegExp(String.raw`(?<![\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\p{L}])`, "u"));
+    // Pas un nom de lieu ou de rue fait du même mot (« Collège Saint-Martin », « rue Jean-Jaquet ») : ni tiret devant, ni
+    // tiret derrière.
+    const i = t.search(new RegExp(String.raw`(?<![\p{L}-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\p{L}-])`, "u"));
     return i >= 0 && /[,(]/.test(t.slice(i + n.length));
   });
 }
@@ -53,20 +66,17 @@ function nomSuiviDuRegistre(t: string, noms: readonly string[]): boolean {
  * (sauf demande contraire : un titre de réalisation) ; le nom de famille d'une personne connue du dossier suivi d'une virgule ou
  * d'une parenthèse. « de X à Y » seul (« Rénovation de la cure de Bulle à Fribourg ») n'est PAS une marque.
  */
-export function marqueDePersonne(
-  t: string,
-  noms: readonly string[] = [],
-  { anneeApresUnNom = true }: { anneeApresUnNom?: boolean | "suivie-d-une-virgule" } = {},
-): boolean {
+export function marqueDePersonne(t: string, noms: readonly string[] = []): boolean {
   return (
     textePrive(t) ||
     ORIGINE_ET_DOMICILE_ENSEMBLE.test(t) ||
     MOTS_DE_PERSONNE.test(t) ||
+    PORTABLE_SANS_ZERO.test(t) ||
     NATIONALITE_APRES_VIRGULE.test(t) ||
     NAISSANCE.test(t) ||
-    (anneeApresUnNom === true && ANNEE_APRES_UN_NOM.test(t)) ||
-    // Un titre de réalisation (« Villa Exemplo (2019) ») : seulement la forme du registre, l'année suivie d'une virgule.
-    (anneeApresUnNom === "suivie-d-une-virgule" && new RegExp(`${ANNEE_APRES_UN_NOM.source}\\s*,`, "u").test(t)) ||
+    // Une année entre parenthèses n'est une marque qu'après le nom d'une personne connue (nomSuiviDuRegistre, plus bas) :
+    // « Villa Exemplo (2021), Bulle » reste.
+    FONCTION_DU_REGISTRE.test(t) ||
     nomSuiviDuRegistre(t, noms)
   );
 }
@@ -98,7 +108,8 @@ const PRIVE: RegExp[] = [
   /(?:\+|00)\s*41[\s\d.()-]{8,}|(?<!\d)0\d{2}[\s./-]?\d{3}[\s./-]?\d{2}[\s./-]?\d{2}(?!\d)/,
   /@/,
   /domicil|originaire|ressortissant|heimat|wohnhaft|wohnort|wohnsitz|b[uü]rgerort|staatsangeh/i,
-  /\b(?:rue|route|rte|chemin|ch\.|avenue|av\.|place|impasse|quai|boulevard|bd|all[ée]e|sentier)\b[^,;]{1,40}\d/i,
+  // « ch. de l'Essai 3 », « av. de la Gare 5 » aussi : l'abréviation finit par un point (pas de limite de mot après lui).
+  /(?:\b(?:rue|route|chemin|avenue|place|impasse|quai|boulevard|all[ée]e|sentier)\b|\b(?:ch|av|rte|bd)\.|\b(?:rte|bd)\b)[^,;]{1,40}\d/i,
   /\b[a-zäöü]+(?:strasse|str\.|weg|gasse|platz)\s*\d/i,
 ];
 export function textePrive(t: string | null | undefined): boolean {

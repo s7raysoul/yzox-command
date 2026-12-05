@@ -8,8 +8,11 @@ import { EchecPaye, RechercheEchouee, coutAuPire, type Consommation } from "./co
 import {
   CONSIGNE_COMPLETE,
   EXTRAIT_VAUDOIS_PAS_OUVERT,
-  NON_TROUVE_MAX,
-  lignesNonTrouve,
+  OUTIL_DOSSIER,
+  appliquerLesRegles,
+  lignesPasTrouve,
+  phraseAssocies,
+  phraseTaille,
   phrasePlafondComplet,
   reserveAffichee,
   PORTEE_COMPLETE,
@@ -20,7 +23,6 @@ import {
   nomSansLieux,
   validerDossier,
   type DependancesCompletes,
-  type Dossier,
 } from "./dossier";
 import { texteFoscSansPrive, type LectureFosc } from "./fosc";
 import { SITES_INTERDITS } from "./sites-interdits";
@@ -61,32 +63,33 @@ const rapport = (plus: Record<string, unknown> = {}) => ({
     website: SITE,
     coordonnees_privees: false,
   },
+  bureau: {
+    taille_min: 8,
+    taille_max: null,
+    specialites: ["logement", "rénovation"],
+    source_url: `${SITE}/bureau`,
+    realisations: [
+      { titre: "Immeuble de logements", lieu: "Fribourg", annee: 2025, source_url: `${SITE}/projets` },
+      { titre: "Villa vue sur local.ch", lieu: "", annee: null, source_url: "https://www.local.ch/fr/x" },
+      { titre: "Lien piégé", lieu: "", annee: null, source_url: "javascript:alert(1)" },
+    ],
+  },
+  non_trouve: [{ sujet: "email", raison: "site_sans_cette_information" }],
+  ...plus,
+});
+
+/** Ce qu'une IA qui ne suivrait pas la consigne pourrait ajouter : un registre, des personnes, une note. Tout est ignoré. */
+const FUITE = {
   registre: {
     forme: "Sàrl",
     capital: "CHF 20'000",
     date_inscription: "12.03.2015",
-    siege: "Fribourg",
-    source_url: "https://www.zefix.ch/fr/search/entity/list/firm/1",
-    personnes: [
-      { nom: "Zorglub, Pierre, de Bulle, à Fribourg", fonction: "associé gérant", parts: "10 parts de CHF 1'000", signature: "signature individuelle", source_url: "https://www.zefix.ch/fr/search/entity/list/firm/1" },
-      { nom: "Essai Anne", fonction: "associée, domiciliée à Marly", parts: null, signature: null, source_url: "https://www.zefix.ch/fr/search/entity/list/firm/1" },
-      { nom: "Autre Nom", fonction: "gérant", parts: null, signature: null, source_url: "https://prestations.vd.ch/x" },
-    ],
+    siege: "Rue de l'Essai 3, 1700 Fribourg",
+    source_url: "https://www.zefix.ch/fr/x",
+    personnes: [{ nom: "Exemplo, Jean, de Bulle, à Pully", fonction: "associé gérant", parts: "10 parts", signature: "individuelle", source_url: "https://www.zefix.ch/fr/x" }],
   },
-  bureau: {
-    taille: "8 collaborateurs",
-    specialites: ["logement", "rénovation"],
-    source_url: `${SITE}/bureau`,
-    realisations: [
-      { titre: "Immeuble de logements", lieu: "Fribourg", annee: "2025", source_url: `${SITE}/projets` },
-      { titre: "Villa vue sur local.ch", lieu: null, annee: null, source_url: "https://www.local.ch/fr/x" },
-      { titre: "Lien piégé", lieu: null, annee: null, source_url: "javascript:alert(1)" },
-    ],
-  },
-  non_trouve: ["le nombre exact de collaborateurs"],
-  note: "Site du bureau et registre du commerce.",
-  ...plus,
-});
+  note: "Exemplo Jean, de Bulle, à Pully, est l'associé gérant.",
+};
 
 const consomme = (plus: Partial<Consommation> = {}): Consommation => ({ entree: 60_000, cacheEcrit: 0, cacheLu: 0, sortie: 3000, recherchesWeb: 3, pagesLues: 4, modele: "claude-sonnet-5-5", ...plus });
 
@@ -120,50 +123,53 @@ test("coût : la recherche complète (effort medium) réserve 2,48 $ au pire, re
   assert.ok(coutAuPireComplet() > coutAuPire(), "plus chère que la légère");
 });
 
-test("validation : jamais le domicile ni l'origine ; jamais un site interdit (local.ch, prestations.vd.ch) ni un lien qui n'est pas http(s)", () => {
-  const v = validerDossier(rapport(), { bureau: true });
+test("validation : le registre, les personnes et la note de l'IA sont ignorés ; jamais un site interdit ni un lien qui n'est pas http(s)", () => {
+  const v = validerDossier(rapport(FUITE), { bureau: true });
   assert.ok(!("erreur" in v));
   if ("erreur" in v) return;
-  assert.deepEqual(
-    v.dossier.registre.personnes.map((p) => [p.nom, p.fonction]),
-    [
-      ["Zorglub, Pierre", "associé gérant"],
-      ["Essai Anne", "associée"],
-    ],
-    "la forme du registre (« , de X, à Y », « , domiciliée à … ») coupée ; une source interdite : la personne écartée",
-  );
-  assert.deepEqual(v.dossier.bureau.realisations.map((r) => r.titre), ["Immeuble de logements"]);
-  assert.equal(v.dossier.registre.capital, "CHF 20'000");
+  assert.deepEqual(v.dossier.registre.personnes, [], "jamais une personne venue de l'IA");
+  assert.equal(v.dossier.registre.officiel, null);
+  assert.equal(v.coordonnees.note, "");
+  const json = JSON.stringify(v.dossier);
+  for (const x of ["CHF 20'000", "Exemplo", "Bulle", "Pully", "Rue de l'Essai 3", "12.03.2015"]) assert.ok(!json.includes(x), x);
+  assert.deepEqual(v.dossier.bureau.realisations.map((r) => [r.titre, r.lieu, r.annee]), [["Immeuble de logements", "Fribourg", 2025]]);
+  assert.deepEqual(v.dossier.bureau.taille, { min: 8, max: 8 });
+  assert.equal(phraseTaille(v.dossier.bureau.taille), "environ 8 personnes");
+  assert.equal(phraseTaille({ min: 5, max: 10 }), "5 à 10 personnes");
+  assert.deepEqual(lignesPasTrouve(v.dossier), ["E-mail : pas publié sur le site du bureau."]);
   assert.equal(nomSansLieux("Essai, Anne, von Bern, in Zürich"), "Essai, Anne");
-  assert.equal(nomSansLieux("Essai Anne"), "Essai Anne");
   assert.equal(nomSansLieux("Pierre de Meuron"), "Pierre de Meuron", "une particule sans virgule fait partie du nom");
-  assert.equal(nomSansLieux("Anna von Arx"), "Anna von Arx");
 });
 
-test("validation : une fiche qui n'est pas un bureau n'a aucune personne du registre ; un rapport mal formé est refusé ; tout est borné", () => {
+test("validation : une fiche qui n'est pas un bureau n'a pas d'activité ; un rapport mal formé est refusé ; tout est borné", () => {
   const v = validerDossier(rapport(), { bureau: false });
-  assert.ok(!("erreur" in v) && v.dossier.registre.personnes.length === 0);
+  assert.ok(!("erreur" in v) && v.dossier.bureau.specialites.length === 0 && v.dossier.bureau.realisations.length === 0);
   assert.ok("erreur" in validerDossier("texte", { bureau: true }));
   assert.ok("erreur" in validerDossier(null, { bureau: true }));
   const long = validerDossier(
-    rapport({ non_trouve: Array.from({ length: 50 }, (_, i) => `x${i}`), bureau: { taille: "x".repeat(5000), specialites: Array.from({ length: 30 }, () => "s"), source_url: `${SITE}/b`, realisations: [] } }),
+    rapport({
+      non_trouve: [...Array.from({ length: 50 }, () => ({ sujet: "site", raison: "pas_de_site" })), { sujet: "registre", raison: "pas_de_site" }, { sujet: "taille", raison: "une phrase" }, "Associés : Exemplo Jean"],
+      bureau: { taille_min: "8", taille_max: null, specialites: Array.from({ length: 30 }, (_, i) => `spécialité ${"abcdefghijklmnopqrstuvwxyzABCDEF"[i]}`), source_url: `${SITE}/b`, realisations: [] },
+    }),
     { bureau: true },
   );
   assert.ok(!("erreur" in long));
   if ("erreur" in long) return;
-  assert.equal(long.dossier.nonTrouve.length, 10);
-  assert.equal(long.dossier.bureau.specialites.length, 8);
-  assert.ok((long.dossier.bureau.taille ?? "").length <= 80);
-  // Une information du registre sans page sûre n'est pas gardée.
-  const sansSource = validerDossier(rapport({ registre: { ...rapport().registre, source_url: "https://www.local.ch/x" } }), { bureau: true });
-  assert.ok(!("erreur" in sansSource) && sansSource.dossier.registre.capital === null);
+  assert.deepEqual(long.dossier.nonTrouve, [{ sujet: "site", raison: "pas_de_site" }], "un sujet une fois ; un sujet ou une raison hors liste, une phrase : écartés");
+  assert.equal(long.dossier.bureau.specialites.length, 10);
+  assert.equal(long.dossier.bureau.taille, null, "une taille en texte n'est pas une taille");
+  for (const [min, max, attendu] of [[0, null, null], [3, 2, null], [6000, null, null], [5, 10, { min: 5, max: 10 }], [1.5, null, null]] as const) {
+    const t = validerDossier(rapport({ bureau: { ...rapport().bureau, taille_min: min, taille_max: max } }), { bureau: true });
+    assert.deepEqual("erreur" in t ? "erreur" : t.dossier.bureau.taille, attendu, `${min}–${max}`);
+  }
 });
 
 test("tout chercher : registre lu par le code, recherche « complete » réservée au pire puis soldée au coût réel ; coordonnées vérifiées écrites ; dossier gardé", async () => {
   const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
-  const d = deps(rapport());
+  const d = { ...deps(rapport(FUITE)), feuilleOfficielle: async () => FOSC_ESSAI };
+  const appels = d.appels;
   const r = await chercherToutSurLeBureau(b.client, "a1", d);
-  assert.equal(d.appels(), 1);
+  assert.equal(appels(), 1);
   const l = b.tables.architectes_recherches[0];
   assert.equal(l.declenchee_par, "complete");
   assert.equal(l.cout_reserve_usd, Math.round(coutAuPireComplet() * 1e6) / 1e6);
@@ -177,7 +183,9 @@ test("tout chercher : registre lu par le code, recherche « complete » réserv�
   assert.ok(dossier, "dossier gardé");
   const lu = dossierLu(dossier.rapport);
   assert.equal(lu?.registre.officiel?.ide, "CHE-123.456.789");
-  assert.equal(lu?.registre.personnes.length, 2);
+  // Les personnes : lues par le code dans la Feuille officielle ; celles du rapport de l'IA, jamais.
+  assert.deepEqual(lu?.registre.personnes.map((p) => [p.nom, p.fonction, p.parts, p.signature]), [["Essai, Anne", "associée gérante", "pour 100 parts de CHF 100", "avec signature individuelle"]]);
+  assert.ok(!JSON.stringify(dossier.rapport).includes("Exemplo"));
   assert.ok((dossier.sources as string[]).every((s) => /^https:\/\//.test(s) && !/local\.ch|prestations\.vd\.ch/.test(s)));
   assert.match(phraseRechercheUneFiche(r), /^Recherche complète faite/);
 });
@@ -217,7 +225,7 @@ test("tout chercher : un rapport mal formé est un échec payé (soldé au coût
   const garde = (b.tables.architectes_dossiers ?? []).map((x) => dossierLu(x.rapport));
   assert.equal(garde.length, 1);
   assert.equal(garde[0]?.complet, false);
-  assert.equal(garde[0]?.registre.capital, null);
+  assert.equal(garde[0]?.bureau.realisations.length, 0);
   const e = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
   const dep = deps(rapport());
   dep.demanderComplet = async () => Promise.reject(new RechercheEchouee("coupée", consomme()));
@@ -233,18 +241,19 @@ test("tout chercher, une personne : aucun dossier (la recherche légère seuleme
 });
 
 test("la carte : avec un dossier (texte échappé, liens sûrs) ; un dossier hostile relu de la base est nettoyé ; vide : rien à montrer", () => {
-  const v = validerDossier(rapport({ bureau: { taille: "<script>alert(1)</script>", specialites: [], source_url: `${SITE}/b`, realisations: [] } }), { bureau: true });
-  assert.ok(!("erreur" in v));
-  if ("erreur" in v) return;
-  const dossier: Dossier = { ...v.dossier, registre: { ...v.dossier.registre, officiel: null } };
+  const dossier = appliquerLesRegles({
+    personnes: [{ nom: "Zorglub, Pierre", fonction: "associé gérant", parts: "", signature: "", source: FOSC_ESSAI.capital!.url }],
+    bureau: { taille_min: 8, taille_max: null, specialites: [], source_url: `${SITE}/b`, realisations: [{ titre: "<script>alert(1)</script>", lieu: "", annee: null, source_url: `${SITE}/p` }] },
+    complet: true,
+  });
   const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier, le: "2026-12-04T10:00:00Z", coutUsd: 0.42 }, gratuit: null }));
   assert.ok(html.includes("&lt;script&gt;") && !html.includes("<script>"), "échappé");
-  assert.ok(html.includes("Zorglub, Pierre") && html.includes("CHF 20&#x27;000"));
+  assert.ok(html.includes("Zorglub, Pierre") && html.includes("environ 8 personnes"));
   assert.ok(/rel="noopener noreferrer"/.test(html));
   assert.ok(!html.includes("javascript:"));
-  const hostile = dossierLu({ version: 1, registre: { personnes: [{ nom: "X", fonction: "Y", source: "javascript:alert(1)" }] }, bureau: { realisations: [{ titre: "T", source: "https://www.local.ch/x" }] } });
+  const hostile = dossierLu({ version: 1, registre: { capital: "CHF 1", personnes: [{ nom: "Exemplo, Jean", fonction: "associé", source: "https://www.zefix.ch/x" }] }, bureau: { realisations: [{ titre: "T", source: "https://www.local.ch/x" }] }, note: "Exemplo" });
   assert.ok(hostile && hostile.registre.personnes.length === 0 && hostile.bureau.realisations.length === 0 && dossierVide(hostile));
-  assert.equal(dossierLu({ version: 2 }), null);
+  assert.equal(dossierLu({ version: 3 }), null);
   // Une fiche « ne plus contacter » : les personnes du registre ne s'affichent pas.
   const masque = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier, le: "2026-12-04T10:00:00Z", coutUsd: 0.42 }, gratuit: null, masquerPersonnes: true }));
   assert.ok(!masque.includes("Zorglub, Pierre"));
@@ -261,33 +270,26 @@ test("la carte après la seule lecture gratuite (plafond à 0) : le registre lu 
   assert.ok(!html.includes("Le bureau"));
 });
 
-test("texte privé : naissance, adresse, numéro postal et localité, téléphone, e-mail, domicile, origine — coupé à la forme du registre, sinon écarté", async () => {
+test("texte privé : naissance, adresse, numéro postal et localité, téléphone, e-mail, domicile, origine ; dans l'activité, la forme écarte avant le juge", async () => {
   const { textePrive, personneSure, sourceSure } = await import("./dossier");
   const src = "https://www.zefix.ch/fr/x";
   const p = (q: Record<string, unknown>) => personneSure({ source_url: src, ...q }, sourceSure, "source_url");
   assert.deepEqual(p({ nom: "Zorglub, Pierre", fonction: "associé gérant, de Bulle, à Pully", parts: null, signature: null }), { nom: "Zorglub, Pierre", fonction: "associé gérant", parts: null, signature: null, source: src });
-  // Les morceaux en trop sont retirés (troisième relecture) : il ne reste que le nom, la fonction, les parts, la signature.
   assert.deepEqual(p({ nom: "Paul Y, né le 1.1.1960, Chemin des Roses 3, 1009 Pully, 079 000 12 34", fonction: "gérant", parts: null, signature: null })?.nom, "Paul Y");
   assert.equal(p({ nom: "Paul Y", fonction: "gérant", parts: null, signature: "écrire à paul@exemple.invalid" })?.signature, null);
-  assert.equal(p({ nom: "Paul Y", fonction: "gérant ressortissant suisse", parts: null, signature: null }), null);
+  assert.equal(p({ nom: "Paul Y", fonction: "gérant ressortissant suisse", parts: null, signature: null })?.fonction, "gérant");
   assert.deepEqual(p({ nom: "Pierre de Meuron", fonction: "associé", parts: "10 parts de CHF 1000 chacune", signature: "signature collective à deux" })?.nom, "Pierre de Meuron");
-  for (const t of ["née en 1970", "geboren 1960", "1009 Pully", "Chemin des Roses 3", "Rosenweg 3", "+41 79 000 12 34", "originaire de Bulle", "domicilié à Pully"]) assert.ok(textePrive(t), t);
+  for (const t of ["née en 1970", "geboren 1960", "1009 Pully", "Chemin des Roses 3", "ch. de l'Essai 3", "av. de la Gare 5", "Rosenweg 3", "+41 79 000 12 34", "originaire de Bulle", "domicilié à Pully"]) assert.ok(textePrive(t), t);
   for (const t of ["CHF 20'000", "associé gérant", "10 parts de CHF 1000 chacune", "logement", "signature individuelle"]) assert.ok(!textePrive(t), t);
-  // Les textes libres : la ligne fautive écartée.
   const v = validerDossier(
-    rapport({
-      bureau: { taille: "8 collaborateurs", specialites: ["logement", "contact : 079 000 12 34"], source_url: `${SITE}/b`, realisations: [{ titre: "Villa privée, Chemin des Roses 3", lieu: null, annee: null, source_url: `${SITE}/p` }] },
-      non_trouve: ["le capital", "le domicile de l'associé, à Pully"],
-      note: "Écrire à info@exemple.invalid",
-    }),
+    rapport({ bureau: { taille_min: 8, taille_max: null, specialites: ["logement", "contact : 079 000 12 34"], source_url: `${SITE}/b`, realisations: [{ titre: "Villa privée, Chemin des Roses 3", lieu: "", annee: null, source_url: `${SITE}/p` }] } }),
     { bureau: true },
   );
   assert.ok(!("erreur" in v));
   if ("erreur" in v) return;
   assert.deepEqual(v.dossier.bureau.specialites, ["logement"]);
   assert.deepEqual(v.dossier.bureau.realisations, []);
-  assert.deepEqual(v.dossier.nonTrouve, ["le capital"]);
-  assert.equal(v.dossier.note, null);
+  assert.equal(v.dossier.lignesEcartees, 2);
 });
 
 test("hors d'un bureau (personne, à classer) : le bouton fait la recherche LÉGÈRE (ligne « bouton », réserve légère), jamais la complète ; le message dit pourquoi", async () => {
@@ -373,26 +375,14 @@ test("le rapport strict de la recherche complète reste sous la limite des champ
   assert.ok(n <= 16, `${n} champs « ou null » dans le rapport : le service en accepte 16 au plus`);
 });
 
-test("un texte vide du rapport (parts, signature, taille, lieu, année) vaut « inconnu », comme null", () => {
-  const brut = {
-    coordonnees: { email: null, email_source_url: null, email_source_type: null, email_confidence: "faible", telephone: null, telephone_source_url: null, telephone_source_type: null, telephone_confidence: "faible", website: null, coordonnees_privees: false },
-    registre: { forme: "Sàrl", capital: null, date_inscription: null, siege: "Bulle", source_url: "https://www.exemple-registre.ch/fiche", personnes: [{ nom: "Camille Essai", fonction: "associée gérante", parts: "", signature: "", source_url: "https://www.exemple-registre.ch/fiche" }] },
-    bureau: { taille: "", specialites: [], source_url: "https://www.exemple-bureau.ch/", realisations: [{ titre: "Halle d'essai", lieu: "", annee: "", source_url: "https://www.exemple-bureau.ch/projets" }] },
-    non_trouve: [],
-    note: "Essai.",
-  };
-  const v = validerDossier(brut, { bureau: true });
-  assert.ok("dossier" in v);
-  if (!("dossier" in v)) return;
-  assert.equal(v.dossier.bureau.taille, null);
-  const p = v.dossier.registre.personnes[0];
-  assert.ok(p);
-  assert.equal(p?.parts ?? null, null);
-  assert.equal(p?.signature ?? null, null);
-  const r = v.dossier.bureau.realisations[0];
-  assert.ok(r);
-  assert.equal(r?.lieu ?? null, null);
-  assert.equal(r?.annee ?? null, null);
+test("un lieu vide ou une année absente valent « inconnu » ; une année hors bornes ou un lieu hors forme écartent la réalisation", () => {
+  const avec = (r: Record<string, unknown>) => validerDossier(rapport({ bureau: { ...rapport().bureau, realisations: [{ titre: "Halle d'essai", lieu: "", annee: null, source_url: `${SITE}/p`, ...r }] } }), { bureau: true });
+  const ok = avec({});
+  assert.ok("dossier" in ok && ok.dossier.bureau.realisations[0]?.lieu === null && ok.dossier.bureau.realisations[0]?.annee === null);
+  for (const r of [{ annee: 1800 }, { annee: 3000 }, { annee: "2019" }, { lieu: "1700 Fribourg" }, { lieu: "Fribourg, rue de l'Essai" }, { titre: "x".repeat(81) }]) {
+    const v = avec(r);
+    assert.ok("dossier" in v && v.dossier.bureau.realisations.length === 0 && v.dossier.lignesEcartees === 1, JSON.stringify(r));
+  }
 });
 
 // ——— Les étapes obligatoires, la Feuille officielle, Vaud (lot « recherche qui trouve », après l'essai payant) ———
@@ -419,34 +409,34 @@ const FOSC_ESSAI: LectureFosc = {
   radiation: null,
   faillite: null,
   publications: [
-    { date: "2024-05-02", genre: "modification", texte: "Essai Anne, associée-gérante, avec signature individuelle.", url: "https://amtsblattportal.ch/api/v1/publications/11111111-1111-4111-8111-111111111111/xml" },
+    { date: "2024-05-02", genre: "modification", texte: "Associés-gérants: Essai, Anne, associée gérante, avec signature individuelle, pour 100 parts de CHF 100.", url: "https://amtsblattportal.ch/api/v1/publications/11111111-1111-4111-8111-111111111111/xml" },
   ],
 };
 
-test("étapes obligatoires : registre et bureau demandés même quand les coordonnées sont déjà connues ; les bornes sont dites", async () => {
+test("étapes obligatoires : le bureau demandé même quand les coordonnées sont déjà connues ; le registre jamais demandé à l'IA", async () => {
   const b = fauxClient({ architects: [fiche({ email: "info@zorglub-architectes.ch", phone: "026 000 12 34", website: SITE })] }, { budgetUsd: 5 });
-  const { d, recu } = depsQuiNote(rapport());
+  const { d, recu } = depsQuiNote(rapport(), { feuilleOfficielle: async () => FOSC_ESSAI });
   await chercherToutSurLeBureau(b.client, "a1", d);
   assert.equal(recu.length, 1);
   const { consigne, systeme } = recu[0];
   assert.equal(systeme, CONSIGNE_COMPLETE);
   assert.match(systeme, /Étapes OBLIGATOIRES/);
-  assert.match(systeme, /2\. Registre du commerce, TOUJOURS/);
-  assert.match(systeme, /3\. Le bureau, TOUJOURS/);
+  assert.match(systeme, /2\. Le bureau, TOUJOURS/);
+  assert.match(systeme, /Le registre du commerce est lu par l'application elle-même : ne le cherche pas, et ne rapporte rien sur les personnes/);
   assert.match(systeme, /4 recherches web \(web_search\) et 4 pages ouvertes \(web_fetch\) au plus\. Utilise-les/);
-  assert.match(systeme, /Ne rends jamais le rapport sans avoir fait les étapes 2 et 3/);
+  assert.match(systeme, /un sujet et une raison, pris dans leurs listes, sans aucune phrase/);
   assert.match(consigne, /Les coordonnées sont déjà connues : saute l'étape 1/);
-  assert.match(consigne, /Les étapes 2 \(registre\) et 3 \(le bureau\) restent obligatoires/);
-  assert.match(consigne, /fais les étapes 1 à 4/);
-  // Les annuaires dont les conditions l'interdisent ne sont pas proposés comme source.
-  assert.doesNotMatch(systeme, /Lis-le sur une page publique \(Zefix, Feuille officielle suisse du commerce, moneyhouse/);
-  for (const s of ["moneyhouse.ch", "help.ch", "northdata.com", "easymonitoring.ch", "business-monitor.ch", "prestations.vd.ch"]) assert.ok((SITES_INTERDITS as readonly string[]).includes(s), s);
+  assert.match(consigne, /L'étape 2 \(le bureau\) reste obligatoire/);
+  // Rien des publications ni des personnes ne part à l'IA : seulement l'identité de l'entreprise.
+  for (const x of ["Essai, Anne", "Feuille officielle", "amtsblattportal", "parts", "CHF 20 000"]) assert.ok(!consigne.includes(x), x);
+  assert.match(consigne, /Entreprise \(registre du commerce, déjà lu par l'application\) : Zorglub Architectes Sàrl/);
+  for (const x of ["moneyhouse.ch", "help.ch", "northdata.com", "easymonitoring.ch", "business-monitor.ch", "prestations.vd.ch"]) assert.ok((SITES_INTERDITS as readonly string[]).includes(x), x);
 });
 
-test("Feuille officielle : lue par le code par le n° IDE, transmise à l'IA ; capital et inscription gardés avec la publication", async () => {
+test("Feuille officielle : lue par le code par le n° IDE ; capital, inscription et personnes gardés avec leur publication", async () => {
   const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
   const lues: string[] = [];
-  const { d, recu } = depsQuiNote(rapport({ registre: { ...rapport().registre, capital: null, date_inscription: null } }), {
+  const { d } = depsQuiNote(rapport(), {
     feuilleOfficielle: async (ide) => {
       lues.push(ide);
       return FOSC_ESSAI;
@@ -454,59 +444,53 @@ test("Feuille officielle : lue par le code par le n° IDE, transmise à l'IA ; c
   });
   await chercherToutSurLeBureau(b.client, "a1", d);
   assert.deepEqual(lues, ["CHE-123.456.789"]);
-  const { consigne } = recu[0];
-  assert.match(consigne, /Feuille officielle suisse du commerce \(lue par l'application ; origine, domicile et adresses retirés\)/);
-  assert.match(consigne, /Capital : CHF 20 000 \(publication du 2024-05-02\)/);
-  assert.match(consigne, /Inscription au registre : 2019-03-05/);
-  assert.match(consigne, /source https:\/\/amtsblattportal\.ch\/api\/v1\/publications\/1111.*Essai Anne, associée-gérante, avec signature individuelle/);
   const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
   assert.deepEqual(lu?.registre.officiel?.feuille?.capital, FOSC_ESSAI.capital);
   assert.deepEqual(lu?.registre.officiel?.feuille?.inscription, FOSC_ESSAI.inscription);
   assert.deepEqual(lu?.essaye, { registre: "lu", feuille: "lue", publications: 1 });
   const sources = b.tables.architectes_dossiers?.[0]?.sources as string[];
   assert.ok(sources.includes(FOSC_ESSAI.capital!.url) && sources.includes(U_INSCR));
-  // La carte le montre, chaque information avec le lien de SA publication, et ce qui a été essayé.
   const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier: lu!, le: "2026-12-04T10:00:00Z", coutUsd: 0.4 }, gratuit: null }));
   assert.match(html, /Capital : <\/span><span>CHF 20 000<\/span><p[^>]*><a href="https:\/\/amtsblattportal\.ch\/api\/v1\/publications\/1111[^"]*"[^>]*>publication du 2 mai 2024<\/a>/);
   assert.match(html, /Inscription : <\/span><span>5 mars 2019<\/span><p[^>]*><a href="https:\/\/amtsblattportal\.ch\/api\/v1\/publications\/2222[^"]*"[^>]*>publication du 8 mars 2019/);
+  assert.match(html, /<span class="font-semibold">Essai, Anne<\/span><span>, associée gérante, pour 100 parts de CHF 100, avec signature individuelle<\/span>/);
   assert.match(html, /Registre du commerce : lu\./);
   assert.match(html, /Feuille officielle : 1 publication lue\./);
 });
 
-test("Feuille officielle : rien de publié depuis 2018 : la consigne le dit, l'étape 2 reste à faire par l'IA", async () => {
+test("Feuille officielle : rien de publié depuis 2018 : « Pas trouvé » le dit, écrit par le code", async () => {
   const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
-  const { d, recu } = depsQuiNote(rapport(), { feuilleOfficielle: async () => ({ ...FOSC_ESSAI, etat: "aucune", capital: null, inscription: null, publications: [] }) });
+  const { d } = depsQuiNote(rapport(), { feuilleOfficielle: async () => ({ ...FOSC_ESSAI, etat: "aucune", capital: null, inscription: null, publications: [] }) });
   await chercherToutSurLeBureau(b.client, "a1", d);
-  assert.match(recu[0].consigne, /aucune publication pour l'IDE CHE-123\.456\.789 depuis septembre 2018/);
-  assert.equal(dossierLu(b.tables.architectes_dossiers?.[0]?.rapport)?.essaye?.feuille, "aucune");
-  assert.match(recu[0].systeme, /Sinon, cherche la publication sur la Feuille officielle suisse du commerce/);
+  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport)!;
+  assert.equal(lu.essaye?.feuille, "aucune");
+  assert.ok(lignesPasTrouve(lu).includes("Associés et parts : aucune publication à la Feuille officielle depuis 2018."));
 });
 
 test("un bureau vaudois : l'extrait cantonal n'est jamais ouvert ; « Pas trouvé » le dit ; prestations.vd.ch bloqué pour l'IA", async () => {
   const b = fauxClient({ architects: [fiche({ canton: "VD", address: "Chemin de l'Essai 2, 1000 Lausanne" })] }, { budgetUsd: 5 });
   const { d, recu } = depsQuiNote(rapport(), { localites: new Set(["lausanne"]), feuilleOfficielle: async () => FOSC_ESSAI });
   await chercherToutSurLeBureau(b.client, "a1", d);
-  assert.match(recu[0].consigne, /Bureau vaudois : l'extrait cantonal du registre \(prestations\.vd\.ch\) n'est jamais ouvert/);
   assert.ok(!/prestations\.vd\.ch\/pub/.test(recu[0].consigne), "aucune adresse d'extrait vaudois");
-  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
-  assert.equal(lu?.nonTrouve[0], EXTRAIT_VAUDOIS_PAS_OUVERT);
-  // Un bureau fribourgeois n'a pas cette ligne.
+  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport)!;
+  assert.equal(lignesPasTrouve(lu)[0], EXTRAIT_VAUDOIS_PAS_OUVERT);
   const b2 = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
   await chercherToutSurLeBureau(b2.client, "a1", depsQuiNote(rapport()).d);
-  assert.ok(!dossierLu(b2.tables.architectes_dossiers?.[0]?.rapport)?.nonTrouve.includes(EXTRAIT_VAUDOIS_PAS_OUVERT));
+  assert.ok(!lignesPasTrouve(dossierLu(b2.tables.architectes_dossiers?.[0]?.rapport)!).includes(EXTRAIT_VAUDOIS_PAS_OUVERT));
 });
 
 test("Feuille officielle : les données privées d'une publication ne vont ni à l'IA ni dans la base", async () => {
   const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
-  const brut = "Associés-gérants: Zorglub Pierre, de Bulle, à Marly, né le 01.02.1980, pour 100 parts de CHF 100, avec signature individuelle.";
+  const brut = "Associés-gérants: Zorglub, Pierre, de Bulle, à Marly, né le 01.02.1980, brésilien, pour 100 parts de CHF 100, avec signature individuelle.";
   const { d, recu } = depsQuiNote(rapport(), {
     feuilleOfficielle: async () => ({ ...FOSC_ESSAI, publications: [{ ...FOSC_ESSAI.publications[0], texte: texteFoscSansPrive(brut) }] }),
   });
   await chercherToutSurLeBureau(b.client, "a1", d);
-  for (const prive of ["Bulle", "Marly", "1980", "né le"]) assert.ok(!recu[0].consigne.includes(prive), prive);
-  assert.match(recu[0].consigne, /Zorglub Pierre, pour 100 parts de CHF 100, avec signature individuelle/);
+  for (const prive of ["Bulle", "Marly", "1980", "né le", "Zorglub, Pierre"]) assert.ok(!recu[0].consigne.includes(prive), prive);
   const json = JSON.stringify(b.tables.architectes_dossiers?.[0]?.rapport);
-  for (const prive of ["Bulle", "Marly", "1980"]) assert.ok(!json.includes(prive), prive);
+  for (const prive of ["Bulle", "Marly", "1980", "brésilien"]) assert.ok(!json.includes(prive), prive);
+  assert.deepEqual(dossierLu(b.tables.architectes_dossiers?.[0]?.rapport)?.registre.personnes.map((p) => [p.nom, p.parts, p.signature]), [["Zorglub, Pierre", "pour 100 parts de CHF 100", "avec signature individuelle"]]);
+  assert.equal(dossierLu(b.tables.architectes_dossiers?.[0]?.rapport)?.registre.personnes[0]?.fonction, "Associés-gérants");
 });
 
 test("Feuille officielle : un essai (registre remplacé) ne la lit jamais pour de vrai", async () => {
@@ -527,28 +511,24 @@ test("Feuille officielle : un essai (registre remplacé) ne la lit jamais pour d
 
 // ——— Troisième relecture : « Pas trouvé » en lignes courtes, le plafond du mois, le chemin gratuit, le site déjà connu ———
 
-test("« Pas trouvé » : une ligne par sujet, « Sujet : phrase », 140 caractères au plus ; la consigne le demande", () => {
-  const long = `Réalisations : ${"pas de page projets sur le site du bureau, ".repeat(6)}`;
-  const l = lignesNonTrouve(["réalisations: la page projets est vide", long, "Téléphone : pas publié sur le site du bureau", "Une phrase sans sujet", "  ", 42, "Taille : né le 01.02.1980"]);
-  assert.deepEqual(l.slice(0, 3), ["Réalisations : la page projets est vide", "Téléphone : pas publié sur le site du bureau", "Une phrase sans sujet"]);
-  assert.equal(l.length, 3, "un sujet en double, un texte privé, un vide et un nombre sont écartés");
-  const coupe = lignesNonTrouve([`Site : ${"mot ".repeat(60)}`])[0];
-  assert.ok(coupe.length <= NON_TROUVE_MAX && coupe.endsWith("…"));
-  assert.match(CONSIGNE_COMPLETE, /une ligne courte par sujet, au format « Sujet : phrase », le sujet parmi E-mail, Téléphone, Site, Registre du commerce, Associés et parts, Taille, Spécialités, Réalisations/);
-  assert.match(CONSIGNE_COMPLETE, /140 caractères au plus/);
-  // Relu de la base : la même validation.
-  assert.deepEqual(dossierLu({ version: 1, registre: {}, bureau: {}, nonTrouve: [long] })?.nonTrouve.map((x) => x.length <= NON_TROUVE_MAX), [true]);
-  const html = renderToStaticMarkup(
-    createElement(CeQuOnSait, { complet: { dossier: dossierLu({ version: 1, registre: {}, bureau: {}, nonTrouve: ["Taille : pas publiée sur le site du bureau"] })!, le: "2026-12-04T10:00:00Z", coutUsd: 0.3 }, gratuit: null }),
-  );
-  assert.match(html, /<span class="font-semibold">Taille : <\/span>pas publiée sur le site du bureau/);
+test("« Pas trouvé » : des codes de listes fermées, la phrase écrite par le code ; les anciennes lignes libres ignorées", () => {
+  const v = validerDossier(rapport({ non_trouve: [{ sujet: "realisations", raison: "page_illisible" }, { sujet: "taille", raison: "rien_dans_les_recherches" }, { sujet: "taille", raison: "pas_cherche" }] }), { bureau: true });
+  assert.ok("dossier" in v);
+  if (!("dossier" in v)) return;
+  assert.deepEqual(lignesPasTrouve(v.dossier), ["Réalisations : la page n'a pas pu être lue.", "Taille : rien trouvé dans les recherches."]);
+  assert.match(CONSIGNE_COMPLETE, /un sujet et une raison, pris dans leurs listes, sans aucune phrase/);
+  // Un ancien dossier (version 1) : ses lignes libres ne sont plus affichées.
+  assert.deepEqual(dossierLu({ version: 1, registre: {}, bureau: {}, nonTrouve: ["Associés et parts : Exemplo Jean, sans parts", "Taille : pas publiée"] })?.nonTrouve, []);
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier: v.dossier, le: "2026-12-04T10:00:00Z", coutUsd: 0.3 }, gratuit: null }));
+  assert.match(html, /<span class="font-semibold">Réalisations : <\/span>la page n&#x27;a pas pu être lue\./);
 });
 
-test("consigne : la Feuille officielle seule comme source officielle du registre ; plus de règle orpheline", () => {
-  assert.doesNotMatch(CONSIGNE_COMPLETE, /ou une page publique officielle du registre/);
-  assert.match(CONSIGNE_COMPLETE, /n'ouvre aucune autre page du registre \(les extraits cantonaux et Zefix sont des pages vides pour toi\)/);
+test("consigne : rien sur le registre ni sur les personnes ; plus de règle orpheline", () => {
+  assert.doesNotMatch(CONSIGNE_COMPLETE, /capital|date d'inscription|associés? gérant|parts|signature/i);
   assert.doesNotMatch(CONSIGNE_COMPLETE, /^- Ensuite seulement/m);
   assert.match(CONSIGNE_COMPLETE, /Pour les coordonnées, après le site du bureau seulement : les annuaires professionnels/);
+  const outil = JSON.stringify(OUTIL_DOSSIER);
+  for (const x of ["registre", "personnes", "capital", "siege", "forme", "note", "parts", "signature"]) assert.ok(!new RegExp(`"${x}"`).test(outil), x);
 });
 
 test("plafond : la phrase dit ce qui reste ce mois, pas le plafond réglé ; à 0, elle ne parle pas de « votre plafond »", () => {
@@ -651,12 +631,12 @@ test("I3 carte : la faillite dite telle qu'elle est publiée ; un état inconnu 
   assert.ok(prudent.includes(U));
 });
 
-test("mineur 2 : bureau vaudois, la ligne de l'extrait vaudois ne fait pas disparaître celle de l'IA sur le registre", async () => {
+test("mineur 2 : bureau vaudois, la ligne de l'extrait vaudois et celles de l'activité coexistent", async () => {
   const b = fauxClient({ architects: [fiche({ canton: "VD", address: "Chemin de l'Essai 2, 1000 Lausanne" })] }, { budgetUsd: 5 });
-  const { d } = depsQuiNote(rapport({ non_trouve: ["Registre du commerce : aucune publication à la Feuille officielle depuis 2018"] }), { localites: new Set(["lausanne"]), feuilleOfficielle: async () => FOSC_ESSAI });
+  const { d } = depsQuiNote(rapport({ non_trouve: [{ sujet: "taille", raison: "site_sans_cette_information" }] }), { localites: new Set(["lausanne"]), feuilleOfficielle: async () => FOSC_ESSAI });
   await chercherToutSurLeBureau(b.client, "a1", d);
-  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
-  assert.deepEqual(lu?.nonTrouve, [EXTRAIT_VAUDOIS_PAS_OUVERT, "Registre du commerce : aucune publication à la Feuille officielle depuis 2018"]);
+  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport)!;
+  assert.deepEqual(lignesPasTrouve(lu), [EXTRAIT_VAUDOIS_PAS_OUVERT, "Taille : pas publié sur le site du bureau."]);
 });
 
 test("mineur 4 : un dossier gratuit identique n'est pas réécrit, mais sa date suit", async () => {
@@ -678,38 +658,52 @@ test("mineur 6 : plafond à 0, le message de retour parle du plafond (le bouton 
   assert.match(phrase, /plafond/i, "le lien « Régler le plafond » du bouton s'affiche sur ce mot");
 });
 
-test("« Pas trouvé » : le sujet en gras (avant « : », moins de 60 caractères, sans adresse ; « / » et parenthèses permis)", () => {
-  const d = dossierLu({
-    version: 1,
-    registre: {},
-    bureau: {},
-    nonTrouve: ["Taille du bureau : non publiée.", `${"x".repeat(65)} : trop long pour un sujet`, "https://www.zorglub.ch : rien", "Réalisations/projets (y compris dans le canton de NE) : aucune page"],
-  })!;
+test("« Pas trouvé » : le sujet en gras ; les phrases du registre aussi", () => {
+  const d = appliquerLesRegles({ essaye: { registre: "lu", feuille: "aucune", publications: 0 }, vaudois: true, complet: true, non_trouve: [{ sujet: "site", raison: "pas_de_site" }] });
   const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier: d, le: "2026-12-04T10:00:00Z", coutUsd: 0.3 }, gratuit: null }));
-  assert.match(html, /<span class="font-semibold">Taille du bureau : <\/span>non publiée\./);
-  assert.doesNotMatch(html, /font-semibold">x{65}/);
-  assert.doesNotMatch(html, /font-semibold">https/);
-  assert.match(html, /<li[^>]*>https:\/\/www\.zorglub\.ch : rien<\/li>/);
-  assert.match(html, /<span class="font-semibold">Réalisations\/projets \(y compris dans le canton de NE\) : <\/span>aucune page/);
+  assert.match(html, /<span class="font-semibold">Extrait vaudois : <\/span>/);
+  assert.match(html, /<span class="font-semibold">Associés et parts : <\/span>aucune publication/);
+  assert.match(html, /<span class="font-semibold">Site : <\/span>aucun site du bureau trouvé\./);
 });
 
-test("B1 point 2 : sans personne validée, « Associés et parts » est la phrase fixe du code, selon la Feuille officielle", async () => {
-  const sansPersonnes = rapport({ registre: { ...rapport().registre, personnes: [] }, non_trouve: ["Associés et parts : Exemplo Jean, de Bulle, à Pully, sans parts"] });
-  for (const [fosc, phrase] of [
-    [FOSC_ESSAI, "Associés et parts : pas trouvés dans les publications lues."],
+test("A3 : « Associés et parts », cinq états écrits par le code ; jamais le texte de l'IA", async () => {
+  const cas: [LectureFosc, string | null][] = [
+    [FOSC_ESSAI, null],
+    [{ ...FOSC_ESSAI, publications: [{ ...FOSC_ESSAI.publications[0], texte: "Modification des statuts." }] }, "Associés et parts : pas trouvés dans les publications lues."],
+    [{ ...FOSC_ESSAI, publications: [{ ...FOSC_ESSAI.publications[0], texte: "Associés: Bidulex Anne italienne." }] }, "Associés et parts : cités dans les publications, pas repris."],
     [{ ...FOSC_ESSAI, etat: "aucune", capital: null, inscription: null, publications: [] }, "Associés et parts : aucune publication à la Feuille officielle depuis 2018."],
     [{ ...FOSC_ESSAI, etat: "muette", capital: null, inscription: null, publications: [] }, "Associés et parts : la Feuille officielle n'a pas répondu."],
-  ] as [LectureFosc, string][]) {
+  ];
+  for (const [fosc, phrase] of cas) {
     const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
-    await chercherToutSurLeBureau(b.client, "a1", depsQuiNote(sansPersonnes, { feuilleOfficielle: async () => fosc }).d);
-    const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
-    assert.ok(lu?.nonTrouve.includes(phrase), phrase);
+    await chercherToutSurLeBureau(b.client, "a1", depsQuiNote(rapport(FUITE), { feuilleOfficielle: async () => fosc }).d);
+    const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport)!;
+    assert.equal(phraseAssocies(lu), phrase, phrase ?? "personnes reprises");
     assert.ok(!JSON.stringify(b.tables.architectes_dossiers?.[0]?.rapport).includes("Exemplo"));
   }
+  const sansIde = appliquerLesRegles({ essaye: { registre: "absent", feuille: "pas_lue", publications: 0 } });
+  assert.equal(phraseAssocies(sansIde), "Associés et parts : pas de n° IDE connu, aucune publication lue.");
 });
 
 test("arrondi : la réserve affichée est arrondie au centime supérieur (2,484 $ → 2,49 $), le reste au centime inférieur", () => {
   assert.equal(reserveAffichee(coutAuPireComplet("claude-sonnet-5-5")), 2.49);
   assert.equal(reserveAffichee(2.48), 2.48);
   assert.equal(phrasePlafondComplet({ resteUsd: 2.481, plafondUsd: 5, reserveUsd: 2.484 }), "il reste 2,48 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,49 $.");
+});
+
+test("D : une ancienne lecture gratuite qui citait des adresses faites d'un nom de personne ne les montre plus", () => {
+  const ancien = (nom: string, lecture: string) => dossierLu({ version: 1, registre: { officiel: { raison: nom } }, bureau: {}, complet: false, lectureGratuite: lecture }, { nomDuBureau: nom })?.lectureGratuite ?? null;
+  assert.equal(ancien("Kevin Exemplo Architecte", "Adresses du site essayées : kevin.ch, kevinexemplo.ch (aucune ne porte le nom et la localité). Rien de vérifié sur le site."), "Rien de vérifié sur le site.");
+  assert.equal(
+    ancien("Zorglub Architectes Sàrl", "Adresses du site essayées : zorglub.ch, zorglub-architectes.ch (aucune ne porte le nom et la localité). Rien de vérifié sur le site."),
+    "Adresses du site essayées : zorglub.ch, zorglub-architectes.ch (aucune ne porte le nom et la localité). Rien de vérifié sur le site.",
+  );
+});
+
+test("B1 : la note de l'IA n'est ni dans le dossier, ni dans le résultat de la tâche", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  const r = await chercherToutSurLeBureau(b.client, "a1", deps(rapport(FUITE)));
+  assert.ok(!JSON.stringify(r).includes("Exemplo"));
+  assert.ok(!JSON.stringify(b.tables.architectes_dossiers).includes("Exemplo"));
+  assert.ok(!("note" in r) || !r.note);
 });

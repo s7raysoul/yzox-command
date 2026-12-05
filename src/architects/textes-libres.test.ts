@@ -1,149 +1,160 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PHRASES_ASSOCIES, dossierLu, personneSure, validerDossier } from "./dossier";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CeQuOnSait } from "@/app/(app)/(plein-ecran)/architectes/[id]/ce-qu-on-sait";
+import { dossierLu, lignesPasTrouve, personneSure, phraseTaille, validerDossier } from "./dossier";
 import { texteFoscSansPrive } from "./fosc";
-import { morceauxDeFonction, nomsDansLeTexte } from "./personnes-registre";
-import { marqueDePersonne } from "./texte-prive";
+import { morceauxDeFonction, nomDePersonne, nomsDansLeTexte, personnesDeLaFeuille } from "./personnes-registre";
+import { marqueDePersonne, textePrive } from "./texte-prive";
 
-// Cinquième relecture : un texte libre du dossier ne parle pas d'une personne. Noms et lieux inventés ou communs.
+// Sixième relecture : une liste de ce qui est PERMIS. L'IA ne rend plus rien sur le registre ni aucune note ; son activité
+// n'entre que sous des formes fermées, puis passe le juge des marques de personne. Noms et lieux inventés ou communs.
 
 const SOURCE = "https://www.zorglub-architectes.ch/bureau";
 
-/** Un rapport de l'IA qui met la phrase donnée dans chaque texte libre (taille, spécialité, titre, « Pas trouvé », note). */
-function rapportAvec(t: string, personnes: unknown[] = []) {
+/** Un rapport de l'IA qui met la phrase donnée PARTOUT où elle peut écrire (et dans des champs qu'on ne lui demande plus). */
+function rapportAvec(t: string) {
   return {
-    coordonnees: { email: null, telephone: null, website: null, coordonnees_privees: false },
-    registre: { forme: null, capital: null, date_inscription: null, siege: null, source_url: null, personnes },
-    bureau: { taille: t, specialites: [t], source_url: SOURCE, realisations: [{ titre: t, lieu: null, annee: null, source_url: SOURCE }] },
-    non_trouve: [`Réalisations : ${t}`, `Associés et parts : ${t}`],
+    coordonnees: { email: null, telephone: null, website: null, coordonnees_privees: false, note: t },
+    registre: { forme: t, capital: t, date_inscription: t, siege: t, source_url: SOURCE, personnes: [{ nom: t, fonction: t, parts: t, signature: t, source_url: SOURCE }] },
+    bureau: { taille: t, taille_min: t, taille_max: t, specialites: [t], source_url: SOURCE, realisations: [{ titre: t, lieu: t, annee: t, source_url: SOURCE }] },
+    non_trouve: [t, { sujet: "taille", raison: t }, { sujet: t, raison: "pas_cherche" }],
     note: t,
   };
 }
 
-/** Tout ce qui est gardé d'un rapport (validé, puis relu de la base comme la carte le fait). */
-function garde(t: string, options: { personnes?: unknown[]; nomsConnus?: string[] } = {}) {
-  const v = validerDossier(rapportAvec(t, options.personnes), { bureau: true, nomDuBureau: "Zorglub Architectes Sàrl", nomsConnus: options.nomsConnus });
+/** Tout ce qui arrive en base (le dossier validé) et à l'écran (la carte), en texte. */
+function sortie(t: string, nomsConnus: string[] = []) {
+  const v = validerDossier(rapportAvec(t), { bureau: true, nomDuBureau: "Zorglub Architectes Sàrl", nomsConnus });
   assert.ok(!("erreur" in v));
-  const relu = dossierLu({ ...v.dossier, registre: { ...v.dossier.registre, officiel: null } });
-  return { v, relu, json: JSON.stringify([v.dossier, v.coordonnees.note, relu]) };
+  const relu = dossierLu(JSON.parse(JSON.stringify(v.dossier)), { nomDuBureau: "Zorglub Architectes Sàrl" })!;
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier: relu, le: "2026-12-04T10:00:00Z", coutUsd: 0.3 }, gratuit: null }));
+  return { v, relu, texte: JSON.stringify([v.dossier, v.coordonnees, relu]) + html };
 }
 
-const PRIVEES = [
+const PHRASES_DE_REGISTRE = [
   "Registre : Exemplo Jean, de et à Bulle, associé gérant",
   "Eingetragen: Probe Hans, von und in Sankt Gallen, Gesellschafter",
   "Persone: Rossi Marco, da e a Lugano, socio",
   "Associés : Exemplo Jean, de Bulle, à Pully, et Essai Anne, d'Estavayer-le-Lac, à Romont",
   "Exemplo Jean, de Bulle, domicilié au Mont-sur-Lausanne",
   "Exemplo Jean, Français, associé",
-  "Exemplo Jean, française",
-  "Exemplo Anna, Italienne",
-  "Exemplo Jean, de nationalité française",
+  "Exemplo Jean, brésilienne",
+  "Exemplo Jean, de nationalité italienne",
+  "Exemplo Jean, binational",
   "Probe Hans, geb. 1975",
   "Probe Hans, Mitglied, Jahrgang 1975",
   "Exemplo Jean (1975), associé gérant",
   "Exemplo Jean, âgé de 51 ans",
   "Exemplo Jean, mit Wohnsitz in Bern",
-  "Exemplo Jean, originaire de Bulle",
+  "Exemplo Jean habite à Pully",
+  "écrire à jean(at)exemplo.ch",
+  "portable 79 123 45 67",
 ];
 
-test("B1 : une ligne qui porte une marque de personne est écartée EN ENTIER, avant toute coupe, et comptée", () => {
-  for (const t of PRIVEES) {
-    const { v, relu, json } = garde(t);
-    assert.equal(v.dossier.bureau.taille, null, t);
-    assert.deepEqual(v.dossier.bureau.specialites, [], t);
-    assert.deepEqual(v.dossier.bureau.realisations, [], t);
-    assert.equal(v.dossier.note, null, t);
+test("A : rien du registre ni aucune note ne vient de l'IA, quel que soit son rapport", () => {
+  for (const t of PHRASES_DE_REGISTRE) {
+    const { v, texte } = sortie(t);
+    assert.deepEqual(v.dossier.registre.personnes, [], t);
+    assert.equal(v.dossier.registre.officiel, null, t);
     assert.equal(v.coordonnees.note, "", t);
-    assert.ok(!v.dossier.nonTrouve.some((l) => l.startsWith("Réalisations")), t);
-    assert.ok((v.dossier.lignesEcartees ?? 0) >= 4, `${t} : ${v.dossier.lignesEcartees}`);
-    for (const mot of ["Exemplo", "Probe", "Rossi", "Bulle", "Pully", "Lugano", "Gallen", "1975", "51 ans", "Français", "française", "Italienne", "Bern"]) {
-      if (t.includes(mot)) assert.ok(!json.includes(mot), `« ${mot} » gardé de « ${t} »`);
+    for (const mot of ["Exemplo", "Probe", "Rossi", "Bulle", "Pully", "Lugano", "Gallen", "1975", "51 ans", "Français", "brésilienne", "italienne", "Bern", "binational", "(at)", "79 123"]) {
+      if (t.includes(mot)) assert.ok(!texte.includes(mot), `« ${mot} » arrive de « ${t} »`);
     }
-    assert.equal(relu?.bureau.taille, null);
   }
-  // Coupée à 80 caractères, la ligne aurait gardé « … et Essai Anne, d'Estavayer-le-Lac, à » : elle est jugée entière.
-  assert.ok(!garde(PRIVEES[3]).json.includes("Estavayer"));
 });
 
-test("B1 : un sujet « Associés et parts » de l'IA n'est jamais gardé ; seule la phrase fixe du code passe", () => {
-  const { v } = garde("pas trouvés, mais le site cite Exemplo Jean comme fondateur");
-  assert.ok(!v.dossier.nonTrouve.some((l) => l.startsWith("Associés et parts")));
-  const relu = dossierLu({ version: 1, registre: {}, bureau: {}, nonTrouve: [PHRASES_ASSOCIES[0], "Associés et parts : Exemplo Jean, sans parts", "Gérants : Essai Anne"] });
-  assert.deepEqual(relu?.nonTrouve, [PHRASES_ASSOCIES[0]]);
-});
-
-test("B1 : le nom d'une personne connue du dossier, suivi d'une virgule ou d'une parenthèse, écarte la ligne", () => {
-  const personnes = [{ nom: "Quidamoz, Luc", fonction: "associé gérant", parts: null, signature: null, source_url: SOURCE }];
-  assert.equal(garde("équipe de 4, dont Quidamoz, architecte", { personnes }).v.dossier.bureau.taille, null);
-  assert.equal(garde("équipe autour de Quidamoz (fondateur)", { personnes }).v.dossier.bureau.taille, null);
-  // Un nom lu dans la Feuille officielle compte aussi.
-  const noms = nomsDansLeTexte("Associés-gérants: Bidulex, Anne, associée gérante, et Truchot Paul, associé.");
-  assert.deepEqual(noms, ["Bidulex", "Truchot Paul"]);
-  assert.equal(garde("Bidulex, pour la partie technique", { nomsConnus: noms }).v.dossier.bureau.taille, null);
-  // Un mot du nom du bureau n'est jamais un nom à surveiller (« Zorglub, Fribourg » reste).
-  assert.equal(garde("Zorglub, 8 collaborateurs", { personnes: [{ ...personnes[0], nom: "Zorglub, Luc" }] }).v.dossier.bureau.taille, "Zorglub, 8 collaborateurs");
-});
-
-test("B1 : ce qui ne parle pas d'une personne reste intact", () => {
-  for (const t of [
-    "trouvé sur le site de Zorglub à Fribourg",
-    "Rénovation de la cure de Bulle à Fribourg",
-    "bureau d'architecture à Bulle",
-    "projets à Lausanne et à Vevey",
-    "Villa De Testaz à Pully",
-    "8 collaborateurs, dont 3 architectes",
-  ]) {
-    const { v } = garde(t);
-    assert.equal(v.dossier.bureau.taille, t.slice(0, 80), t);
-    assert.equal(v.dossier.note, t, t);
+test("B : les formes permises passent ; ce qui ne parle pas d'une personne reste intact", () => {
+  for (const t of ["Rénovation de la cure de Bulle à Fribourg", "Villa De Testaz à Pully", "Collège Saint-Martin", "Immeuble rue Jean-Jaquet", "Villa Exemplo (2021), Bulle", "Capital social", "Raison sociale", "Taille du personnel"]) {
+    const v = validerDossier(
+      {
+        coordonnees: {},
+        bureau: { taille_min: 12, taille_max: null, specialites: [], source_url: SOURCE, realisations: [{ titre: t, lieu: "Bulle", annee: 2021, source_url: SOURCE }] },
+        non_trouve: [],
+      },
+      { bureau: true, nomDuBureau: "Zorglub Architectes Sàrl", nomsConnus: ["Martin, Paul", "Jaquet, Anne"] },
+    );
+    assert.ok("dossier" in v);
+    if (!("dossier" in v)) continue;
+    assert.equal(v.dossier.bureau.realisations[0]?.titre, t, t);
     assert.equal(v.dossier.lignesEcartees, 0, t);
   }
-  // Un titre de réalisation peut finir par son année.
-  assert.equal(garde("Villa Exemplo (2019)").v.dossier.bureau.realisations[0]?.titre, "Villa Exemplo (2019)");
+  assert.equal(phraseTaille({ min: 12, max: 12 }), "environ 12 personnes");
 });
 
-test("B1 point 3 : fonction, parts, signature ; un chiffre seulement avec un mot de parts ou de capital", () => {
-  assert.equal(morceauxDeFonction("Mitglied, Jahrgang 1975"), "Mitglied");
-  assert.equal(morceauxDeFonction("associé gérant (1975)"), "associé gérant");
-  assert.equal(morceauxDeFonction("associé, âgé de 51 ans"), "associé");
-  assert.equal(morceauxDeFonction("pour 100 parts de CHF 100"), "pour 100 parts de CHF 100");
-  assert.equal(morceauxDeFonction("mit 2000 Stammanteilen"), "mit 2000 Stammanteilen");
-  assert.equal(morceauxDeFonction("associé, 1975"), "associé");
+test("B4 spécialités : 40 caractères au plus, sans chiffre, @, virgule, point-virgule ni deux-points ; dix au plus", () => {
+  const v = validerDossier(
+    { coordonnees: {}, bureau: { taille_min: null, taille_max: null, specialites: ["logement", "rénovation", "x".repeat(41), "écoles 2020", "a@b", "a, b", "a; b", "a: b", "habitat collectif", ...Array.from({ length: 12 }, (_, i) => `domaine ${"abcdefghijkl"[i]}`)], source_url: SOURCE, realisations: [] }, non_trouve: [] },
+    { bureau: true },
+  );
+  assert.ok("dossier" in v);
+  if (!("dossier" in v)) return;
+  assert.deepEqual(v.dossier.bureau.specialites.slice(0, 2), ["logement", "rénovation"]);
+  assert.equal(v.dossier.bureau.specialites.length, 10);
+  for (const x of ["x".repeat(41), "écoles 2020", "a@b", "a, b", "a; b", "a: b", "habitat collectif"]) assert.ok(!v.dossier.bureau.specialites.includes(x), x);
+});
+
+test("B2 « Pas trouvé » : seulement des sujets et raisons des listes ; la phrase est celle du code", () => {
+  const v = validerDossier({ coordonnees: {}, bureau: {}, non_trouve: [{ sujet: "email", raison: "pas_de_site" }, { sujet: "associes", raison: "pas_de_site" }, { sujet: "site", raison: "Exemplo Jean, de Bulle" }, "Associés et parts : Exemplo Jean"] }, { bureau: true });
+  assert.ok("dossier" in v);
+  if (!("dossier" in v)) return;
+  assert.deepEqual(lignesPasTrouve(v.dossier), ["E-mail : aucun site du bureau trouvé."]);
+});
+
+test("A2 nationalités : les gentilés en « -ien », binational, luxembourgeois, néerlandais, canadien, iranien ; un nom qui en contient une est refusé", () => {
+  for (const n of ["italien", "brésilienne", "autrichiens", "algérien", "tunisienne", "syrien", "ukrainien", "érythréenne", "binational", "double national", "luxembourgeoise", "néerlandais", "canadienne", "iranien"]) {
+    assert.ok(marqueDePersonne(`Exemplo Jean, ${n}`), n);
+    assert.equal(nomDePersonne(`Exemplo Jean ${n}`), "", n);
+    assert.equal(morceauxDeFonction(`associé gérant ${n}`), "associé gérant", n);
+  }
+  // Une liste, pas un motif : « technicien », « ancien », « électricien » ne sont pas des nationalités.
+  for (const t of ["bureau de techniciens, rénovation", "ancien atelier, transformé", "bureau, électricien associé"]) assert.ok(!marqueDePersonne(t), t);
+});
+
+test("A2 personnes lues par le code dans la Feuille officielle : nom, fonction, parts, signature ; radiées et anciennes écartées", () => {
+  const pubs = [
+    { url: "https://amtsblattportal.ch/api/v1/publications/2/xml", texte: texteFoscSansPrive("Personnes dont la signature est radiée: Ancien, Paul, de Bulle, à Pully, associé. Associés-gérants: Exemplo, Jean, de Bulle, à Pully, associé gérant, avec signature individuelle, pour 100 parts de CHF 100, et Essai, Anne, italienne, à Marly, associée, avec signature collective à deux.") },
+    { url: "https://amtsblattportal.ch/api/v1/publications/1/xml", texte: texteFoscSansPrive("Associés: Ancien, Paul, associé, avec signature individuelle. Organe de publication: Feuille officielle suisse du commerce.") },
+  ];
+  const { personnes, citees } = personnesDeLaFeuille(pubs);
+  assert.deepEqual(personnes.map((p) => [p.nom, p.fonction, p.parts, p.signature]), [
+    ["Exemplo, Jean", "associé gérant", "pour 100 parts de CHF 100", "avec signature individuelle"],
+    ["Essai, Anne", "associée", "", "avec signature collective à deux"],
+  ]);
+  assert.equal(citees, 3);
   const s = (u: unknown) => (typeof u === "string" ? u : null);
-  assert.deepEqual(personneSure({ nom: "Probe, Hans", fonction: "Mitglied, Jahrgang 1975", parts: "1975", signature: "Einzelunterschrift", source: SOURCE }, s, "source"), {
-    nom: "Probe, Hans",
-    fonction: "Mitglied",
-    parts: null,
-    signature: "Einzelunterschrift",
-    source: SOURCE,
-  });
+  assert.ok(personnes.every((p) => personneSure(p, s, "source")));
+  assert.ok(!JSON.stringify(personnes).match(/Bulle|Pully|Marly|italienne/));
+  assert.deepEqual(nomsDansLeTexte(pubs[0].texte).slice(0, 2), ["Ancien", "Exemplo"]);
 });
 
-test("B1 point 4 : Feuille officielle, la parenthèse de lieu est retirée avant la coupe aux virgules", () => {
-  assert.equal(texteFoscSansPrive("Associés: Exemplo Jean (de Bulle, à Pully), associé gérant."), "Associés: Exemplo Jean, associé gérant.");
-  assert.equal(texteFoscSansPrive("Associés: Exemplo Jean (Pully), associé gérant."), "Associés: Exemplo Jean, associé gérant.");
-  assert.equal(texteFoscSansPrive("Mitglieder: Probe Hans (1975), Mitglied, mit Einzelunterschrift."), "Mitglieder: Probe Hans, Mitglied, mit Einzelunterschrift.");
+test("B6 second rideau : un nom d'associé dans « Saint-Martin » ou « Jean-Jaquet » n'est pas une marque ; « (2021), » après un autre mot non plus", () => {
+  assert.ok(!marqueDePersonne("Collège Saint-Martin, Fribourg", ["Martin"]));
+  assert.ok(!marqueDePersonne("Immeuble rue Jean-Jaquet, Genève", ["Jaquet"]));
+  assert.ok(marqueDePersonne("Martin, associé", ["Martin"]));
+  assert.ok(!marqueDePersonne("Villa Exemplo (2021), Bulle"));
+  assert.ok(marqueDePersonne("Exemplo (1975), associé", ["Exemplo"]));
+  for (const t of ["ch. de l'Essai 3", "av. de la Gare 5"]) assert.ok(textePrive(t), t);
+  for (const t of ["il habite à Pully", "demeurant à Bulle", "résidant à Marly", "wohnt in Bern", "abitante a Lugano", "citoyen de Bulle", "jean [at] exemplo.ch", "jean arobase exemplo", "79 123 45 67"]) assert.ok(marqueDePersonne(t), t);
 });
 
-test("B1 point 6, par propriété : vingt phrases de registre croisées, aucun lieu, nationalité ou année de l'entrée n'est gardé", () => {
+test("B7 par propriété : vingt phrases de registre croisées (trois langues) dans CHAQUE champ du rapport : rien n'arrive en base ni à l'écran", () => {
   const noms = ["Exemplo Jean", "Probe, Hans", "Rossi Marco", "Quidamoz, Luc", "Essai Anne"];
   const formes: ((n: string) => { t: string; prive: string[] })[] = [
     (n) => ({ t: `${n}, de Bulle, à Pully, associé gérant`, prive: ["Bulle", "Pully"] }),
     (n) => ({ t: `${n}, von Zürich, in Bern, Gesellschafter`, prive: ["Zürich", "Bern"] }),
     (n) => ({ t: `${n}, da Lugano, in Bellinzona, socio`, prive: ["Lugano", "Bellinzona"] }),
-    (n) => ({ t: `${n}, français, à Genève, associé`, prive: ["français", "Genève"] }),
+    (n) => ({ t: `${n}, brésilien, à Genève, associé`, prive: ["brésilien", "Genève"] }),
     (n) => ({ t: `${n}, geb. 1975, mit Wohnsitz in Thun`, prive: ["1975", "Thun"] }),
     (n) => ({ t: `${n} (1980), de et à Romont, gérant`, prive: ["1980", "Romont"] }),
     (n) => ({ t: `${n}, italiana, nata a Locarno, socia`, prive: ["italiana", "Locarno"] }),
     (n) => ({ t: `${n}, deutscher Staatsangehöriger, in Basel`, prive: ["deutscher", "Basel"] }),
   ];
-  let n = 0;
   for (let i = 0; i < 20; i++) {
-    const { t, prive } = formes[i % formes.length](noms[i % noms.length]);
-    const { json } = garde(t);
-    for (const p of prive) assert.ok(!json.includes(p), `« ${p} » gardé de « ${t} »`);
-    assert.ok(marqueDePersonne(t), t);
-    n++;
+    const nom = noms[i % noms.length];
+    const { t, prive } = formes[i % formes.length](nom);
+    const { texte } = sortie(t, [nom]);
+    for (const p of [...prive, nom.split(/[ ,]+/)[0]]) assert.ok(!texte.includes(p), `« ${p} » arrive de « ${t} »`);
   }
-  assert.equal(n, 20);
 });

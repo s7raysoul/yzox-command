@@ -1025,3 +1025,11 @@ test("relecture I4 : trouvaille partielle sans IA, puis échec de l'IA : écrite
   assert.ok(f.email_search_failed_at, "reprise après le délai d'un échec");
   assert.deepEqual(b.tables.architectes_recherches.map((l) => [l.declenchee_par, l.resultat]), [["bouton", "echec"], ["sans_ia", "partiel"]]);
 });
+
+test("B1 : la note de l'IA n'est plus gardée dans le résultat de la recherche légère (jobs.result)", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: service(rapport({ note: "Exemplo Jean, de Bulle, à Pully, associé." })).deps });
+  assert.equal(r.found, true);
+  assert.equal(r.note, undefined);
+  assert.ok(!JSON.stringify(r).includes("Exemplo"));
+});

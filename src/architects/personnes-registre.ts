@@ -6,15 +6,15 @@
 // (italien). On ne garde que le nom, le prénom, la fonction, les parts et la signature : tout morceau entre virgules qui n'est
 // pas l'un d'eux est retiré (origines et domiciles, même multiples ou sans préposition, nationalités, naissances, adresses).
 
-import { sansOrigineNiDomicile } from "./texte-prive";
+import { MOTS_NATIONALITE, sansOrigineNiDomicile } from "./texte-prive";
 
 /** Un morceau qui commence par un lieu d'origine ou de domicile (préposition), ou qui dit une nationalité, une naissance. */
 export const MORCEAU_LIEU =
   /^(?:(?:de|du|des|à|a|au|aux|von|vom|in|im|aus|da|di|dal|dalla|della|del|dei|degli|nun in|neu in|bisher in|jetzt in|ora in|maintenant à|maintenant au|actuellement à)\s|d['’]\s?\p{L}|(?:domicili|originaire|ressortissant|citoyen|nationalit|geb\.|geboren|heimat|wohnhaft|staatsangeh|cittadin|attinente|nato|nata|n[ée]e?\s(?:le|en)))/iu;
 
 /** Une nationalité écrite seule ou avec son nom (« français », « deutscher Staatsangehöriger », « cittadino italiano »). */
-export const NATIONALITE =
-  /\b(?:ressortissante?|citoyenne?|staatsangehörige?r?|cittadin[oa]|fran[çc]aise?|suisses?|allemande?|italienne?|portugaise?|espagnole?|belges?|autrichienne?|britannique|am[ée]ricaine?|kosovare?|serbe|croate|turque?|marocaine?|tunisienne?|alg[ée]rienne?|deutsche[rn]?|schweizer(?:in)?|italienische[rn]?|franz[öo]sische[rn]?|[öo]sterreichische[rn]?|portugiesische[rn]?|spanische[rn]?|italian[oa]|svizzer[oa]|tedesc[oa]|frances[ei])\b/i;
+export const NATIONALITE = new RegExp(String.raw`(?<![\p{L}])(?:ressortissante?|citoyenne?|staatsangehörige?r?|cittadin[oa]|${MOTS_NATIONALITE})(?![\p{L}])`, "iu");
+const NATIONALITE_PARTOUT = new RegExp(NATIONALITE.source, "giu");
 
 /** Les mots d'une fonction, de parts ou d'une signature (français, allemand, italien, anglais). */
 export const VOCABULAIRE =
@@ -62,6 +62,8 @@ export function nomDePersonne(t: string): string {
   const [premier, second] = net.split(/\s*,\s*/).map((m) => m.trim());
   // Le premier morceau est le nom : une particule en tête (« De Testaz », « da Exemplo ») n'est pas une origine.
   if (!premier || !/\p{Lu}/u.test(premier)) return "";
+  // Un nom qui contient une nationalité (« Exemplo Jean italien ») n'est pas sûr : refusé.
+  if (NATIONALITE.test(premier) || (second && NATIONALITE.test(second) && majuscules(premier) === 1 && PRENOM.test(second))) return "";
   if (second && majuscules(premier) === 1 && PRENOM.test(second) && !MORCEAU_LIEU.test(second) && !NATIONALITE.test(second)) return `${premier}, ${second}`;
   // « de Bulle » seul (particule en minuscules, un seul mot, pas de prénom) : peut-être une origine, pas un nom sûr.
   if (/^\p{Ll}/u.test(premier) && majuscules(premier) <= 1) return "";
@@ -72,7 +74,8 @@ export function nomDePersonne(t: string): string {
 export function morceauxDeFonction(t: string): string {
   return t
     .split(/\s*[,;]\s*/)
-    .map((m) => sansOrigineNiDomicile(m.replace(ANNEE_OU_AGE, "")).replace(DOMICILE_EN_FIN, "").trim())
+    // Une nationalité dans le morceau (« associé gérant italien ») est retirée du morceau.
+    .map((m) => sansOrigineNiDomicile(m.replace(ANNEE_OU_AGE, "").replace(NATIONALITE_PARTOUT, "")).replace(DOMICILE_EN_FIN, "").replace(/\s{2,}/g, " ").trim())
     .filter((m) => m && !MORCEAU_LIEU.test(m) && !NATIONALITE.test(m) && !ADRESSE.test(m) && morceauUtile(m))
     .join(", ");
 }
@@ -147,4 +150,63 @@ export function nomsDansLeTexte(texte: string): string[] {
     });
   }
   return noms.filter((n) => /\p{Lu}/u.test(n));
+}
+
+/** Les intitulés d'une phrase de la Feuille officielle qui annoncent des personnes inscrites (« Associés-gérants: … »). */
+const ETIQUETTE_DE_PERSONNES =
+  /associ|g[ée]rant|administrat|personne|membre|inscription|signature|direct|pr[ée]sident|titulaire|propri[ée]tai|liquidat|gesellschafter|gesch[äa]ftsf|verwaltungsrat|mitglied|eingetragen|zeichnung|inhaber|socio|soci[ae]|gerent|amministrat|persone|iscritt|firma/i;
+/** Des intitulés qui n'annoncent pas de personnes (« Organe de publication », « Communication aux associés », « Organe de révision »). */
+const ETIQUETTE_SANS_PERSONNES = /publication|communication|mitteilung|publikation|comunicazion|r[ée]vision|revisione|capital|kapitale?|but|zweck|scopo/i;
+/** Des intitulés de personnes qui ne sont plus inscrites (« Personnes dont la signature est radiée », « Ausgeschiedene Personen »). */
+const ETIQUETTE_RADIEE = /radi[ée]|ausgeschieden|gel[öo]scht|cancellat|uscit|sortie|d[ée]missionn/i;
+
+/** Une personne lue par le code dans une publication : les champs bruts, à repasser par personneSure (dossier.ts). */
+export type PersonneLue = { nom: string; fonction: string; parts: string; signature: string; source: string };
+
+/**
+ * Les personnes inscrites, lues par le CODE dans les publications de la Feuille officielle (sixième relecture : plus jamais par
+ * l'IA). Publications nettoyées (texteFoscSansPrive), la plus récente d'abord ; une phrase « Intitulé: Nom, Prénom, fonction,
+ * signature, parts, et Nom2… » donne une personne par nom ; une personne radiée dans une publication plus récente n'est pas
+ * reprise d'une plus ancienne. « citees » : toutes les personnes nommées (valables ou non), pour la phrase « cités, pas repris ».
+ */
+export function personnesDeLaFeuille(publications: readonly { texte: string; url: string }[]): { personnes: PersonneLue[]; citees: number } {
+  const vus = new Set<string>();
+  const personnes: PersonneLue[] = [];
+  let citees = 0;
+  const cle = (n: string) => n.toLowerCase().replace(/[^\p{L}]+/gu, " ").trim();
+  for (const pub of publications) {
+    for (const phrase of pub.texte.split(/(?<=[.;])\s+(?=\p{Lu})/u)) {
+      const deux = phrase.indexOf(":");
+      if (deux <= 0 || deux > 80) continue;
+      const etiquette = phrase.slice(0, deux);
+      if (!ETIQUETTE_DE_PERSONNES.test(etiquette) || ETIQUETTE_SANS_PERSONNES.test(etiquette)) continue;
+      const radiee = ETIQUETTE_RADIEE.test(etiquette);
+      // Les personnes de la phrase : un nouveau nom commence à « et », « und », « e »…
+      const segments: string[][] = [];
+      for (const m of phrase.slice(deux + 1).replace(/[.;]\s*$/, "").split(/,\s+/).map((x) => x.trim())) {
+        if (!m) continue;
+        if (segments.length === 0 || NOUVEAU_NOM.test(m)) segments.push([m.replace(NOUVEAU_NOM, (x) => x.slice(-1))]);
+        else segments[segments.length - 1].push(m);
+      }
+      for (const morceaux of segments) {
+        const [premier, ...reste] = morceaux;
+        let nom = premier;
+        if (!nom || !/\p{Lu}/u.test(nom) || /\d/.test(nom)) continue;
+        if (reste[0] && majuscules(nom) === 1 && PRENOM.test(reste[0])) nom = `${nom}, ${reste.shift()}`;
+        const k = cle(nom);
+        if (vus.has(k)) continue;
+        vus.add(k);
+        citees++;
+        if (radiee) continue;
+        const signature = reste.filter((x) => /signature|unterschrift|firma|zeichnung/i.test(x));
+        const parts = reste.filter((x) => !signature.includes(x) && /\d/.test(x) && MOT_DE_PARTS.test(x));
+        const fonction = reste.filter((x) => !signature.includes(x) && !parts.includes(x) && VOCABULAIRE.test(x));
+        // Sans fonction dans sa ligne, la fonction est l'intitulé (« Associés-gérants: Exemplo, Jean, pour 100 parts… »).
+        const intitule = etiquette.trim();
+        const fonctionDite = fonction.length ? fonction.join(", ") : VOCABULAIRE.test(intitule) && intitule.length <= 60 ? intitule : "";
+        personnes.push({ nom, fonction: fonctionDite, parts: parts.join(", "), signature: signature.join(", "), source: pub.url });
+      }
+    }
+  }
+  return { personnes, citees };
 }

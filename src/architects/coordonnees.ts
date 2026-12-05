@@ -591,7 +591,7 @@ export type Essais = {
   /** Un site trouvé d'après le nom, sans la rue de la fiche : proposé seulement. */
   siteAVerifier?: string | null;
   /** Rien n'a été essayé : le nom ne donne aucune adresse, ou la fiche n'est pas un bureau. */
-  sansEssai?: "nom" | "personne";
+  sansEssai?: "nom" | "personne" | "nom_de_personne";
   /** L'IA est partie : ses recherches web et les pages qu'elle a ouvertes. */
   ia?: { recherches: number; pages: number };
 };
@@ -1278,7 +1278,7 @@ export async function chercherCoordonnees(
       jetonsEntree: consomme.entree + consomme.cacheEcrit + consomme.cacheLu,
       autreModele: consomme.autreModele === true,
       ...(Number.isFinite(resteUsd) ? { resteUsd } : {}),
-      note: rapport.note.slice(0, 300),
+      // La note de l'IA n'est jamais gardée (sixième relecture) : ni dans le résultat de la tâche, ni ailleurs.
       model: consomme.modele,
       sources: sourcesEcrites(v, ecrit),
       essais: { ...essais, ia: { recherches: consomme.recherchesWeb, pages: consomme.pagesLues ?? 0 } },

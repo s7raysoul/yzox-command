@@ -86,7 +86,7 @@ test("B1 textes libres : l'origine et le domicile sont retirés ; l'adresse du b
   assert.ok(!textePrive("Rénovation de la cure de Bulle à Fribourg"));
 });
 
-test("B1 dossier relu : une taille, une ligne « Pas trouvé » ou une note qui parle d'une personne est écartée en entier", async () => {
+test("B1 dossier relu (ancienne version) : la taille en texte, les lignes « Pas trouvé » en phrases et la note sont ignorées", async () => {
   const { dossierLu } = await import("./dossier");
   const d = dossierLu({
     version: 1,
@@ -96,8 +96,7 @@ test("B1 dossier relu : une taille, une ligne « Pas trouvé » ou une note qui 
     note: "Exemplo Jean, von Zürich in Bern, est l'associé.",
   });
   assert.equal(d?.bureau.taille, null);
-  assert.deepEqual(d?.nonTrouve, ["Site : pas de page projets"]);
-  assert.equal(d?.note, null);
+  assert.deepEqual(d?.nonTrouve, []);
   for (const prive of ["Bulle", "Pully", "Zürich", "Bern", "Exemplo"]) assert.ok(!JSON.stringify(d).includes(prive), prive);
 });
 
