@@ -79,7 +79,13 @@ function Feuille({ f }: { f: FeuilleDuDossier }) {
 /** Ce que l'application a essayé au registre, en mots simples. */
 export function phrasesDesEssais(e: EssaisDuRegistre | null | undefined): string[] {
   if (!e) return [];
-  const registre = e.registre === "lu" ? "Registre du commerce : lu." : "Registre du commerce : pas d'entrée à ce nom.";
+  const registre = {
+    lu: "Registre du commerce : lu.",
+    absent: "Registre du commerce : pas d'entrée à ce nom.",
+    plusieurs: "Registre du commerce : plusieurs entreprises à ce nom, aucune n'est choisie.",
+    muet: "Registre du commerce : le registre n'a pas répondu.",
+    sans_localite: "Registre du commerce : pas cherché, la fiche n'a pas de localité.",
+  }[e.registre];
   const feuille =
     e.feuille === "lue"
       ? `Feuille officielle : ${e.publications} publication${e.publications > 1 ? "s" : ""} lue${e.publications > 1 ? "s" : ""}.`

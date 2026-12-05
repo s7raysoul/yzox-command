@@ -313,7 +313,7 @@ export type FeuilleDuDossier = {
  * Ce que l'application a essayé au registre : « lu » ou « absent » (pas d'entrée à ce nom au registre ouvert) ; la Feuille
  * officielle « lue » (N publications), « aucune » (rien depuis 2018), « muette » (n'a pas répondu), « pas_lue » (pas de n° IDE).
  */
-export type EssaisDuRegistre = { registre: "lu" | "absent"; feuille: "lue" | "aucune" | "muette" | "pas_lue"; publications: number };
+export type EssaisDuRegistre = { registre: EtatDuRegistre; feuille: "lue" | "aucune" | "muette" | "pas_lue"; publications: number };
 
 export const LIMITES = { personnes: 15, realisations: 8, specialites: 8, nonTrouve: 10 };
 
@@ -467,37 +467,58 @@ export function sourcesDuDossier(d: Dossier, coordonnees?: Rapport): string[] {
 
 // ——— Le registre lu par le code ———
 
+/**
+ * Ce que le registre ouvert a dit : « lu » ; « absent » (pas d'entrée à ce nom ou à ce n° IDE) ; « plusieurs » (plusieurs
+ * entreprises à ce nom dans la localité : aucune n'est choisie) ; « muet » (le registre n'a pas répondu) ; « sans_localite »
+ * (pas cherché : la fiche n'a ni n° IDE, ni canton, ni localité).
+ */
+export type EtatDuRegistre = "lu" | "absent" | "plusieurs" | "muet" | "sans_localite";
+export type LectureRegistre = { officiel: Dossier["registre"]["officiel"]; etat: EtatDuRegistre };
+
 /** Le registre ouvert, lu par le code : par le n° IDE de la fiche, sinon par son nom s'il ne désigne qu'une entreprise du canton. */
-export async function registreParLeCode(
+export async function lireLeRegistre(
   f: { name: string; canton: string | null; address?: string | null; source_nom?: string | null; source_id?: string | null },
   deps: DependancesRegistre = {},
-): Promise<Dossier["registre"]["officiel"]> {
+): Promise<LectureRegistre> {
   try {
     let uid = f.source_nom === "zefix" && f.source_id && /^CHE\d{9}$/.test(f.source_id) ? f.source_id : null;
     let e = uid ? await entrepriseParUid(uid, deps) : null;
+    if (e === "muet") return { officiel: null, etat: "muet" };
     // Par le nom : seulement si le nom ne désigne qu'une entreprise du canton ET que sa localité est celle de la fiche (sinon :
     // par le n° IDE seulement).
     const localiteFiche = searchKey(localityOf(f.address ?? null) ?? "");
-    if (!uid && f.canton && /^[A-Z]{2}$/.test(f.canton) && localiteFiche) {
+    if (!uid) {
+      if (!f.canton || !/^[A-Z]{2}$/.test(f.canton) || !localiteFiche) return { officiel: null, etat: "sans_localite" };
       const r = await chercherAuRegistre(f.name, { canton: f.canton as never }, deps);
+      if (r.etat === "muet") return { officiel: null, etat: "muet" };
       const lues = r.etat === "ok" ? r.entreprises : [];
       const cle = searchKey(nomSansMention(f.name));
       const memes = lues.filter((x) => searchKey(nomSansMention(x.nom)) === cle && searchKey(x.localite ?? "") === localiteFiche);
+      if (memes.length > 1) return { officiel: null, etat: "plusieurs" };
       if (memes.length === 1) {
         uid = memes[0].uid;
         e = await entrepriseParUid(uid, deps);
+        if (e === "muet") return { officiel: null, etat: "muet" };
       }
     }
-    if (!uid || !e || e === "muet") return null;
+    if (!uid || !e) return { officiel: null, etat: "absent" };
     const but = await butParUid(uid, deps);
     // Une raison individuelle : son adresse peut être le domicile d'une personne ; elle n'est pas gardée (la localité seule).
     const individuelle = e.forme === FORME_INDIVIDUELLE;
     const adresse = individuelle ? (e.localite ?? null) : adresseDeLEntreprise(e);
     const source = /^https:\/\/register\.ld\.admin\.ch\//.test(e.iri) ? e.iri : null;
-    return { ide: uidLisible(uid), raison: e.nom, forme: e.forme ?? null, adresse, but, source };
+    return { officiel: { ide: uidLisible(uid), raison: e.nom, forme: e.forme ?? null, adresse, but, source }, etat: "lu" };
   } catch {
-    return null;
+    return { officiel: null, etat: "muet" };
   }
+}
+
+/** Le registre ouvert, lu par le code (voir lireLeRegistre) : seulement ce qui a été lu, ou null. */
+export async function registreParLeCode(
+  f: { name: string; canton: string | null; address?: string | null; source_nom?: string | null; source_id?: string | null },
+  deps: DependancesRegistre = {},
+): Promise<Dossier["registre"]["officiel"]> {
+  return (await lireLeRegistre(f, deps)).officiel;
 }
 
 /**
@@ -557,7 +578,8 @@ export type ResultatComplet = ResultatRecherche & { complete: true; dossierGarde
 /** Les dépendances de la recherche complète : celles de la recherche légère, le service pour la portée complète, le registre. */
 export type DependancesCompletes = Dependances & {
   demanderComplet?: (consigne: string, systeme: string, signal?: AbortSignal) => Promise<{ rapport: unknown; consomme: Consommation }>;
-  registre?: (f: { name: string; canton: string | null; address?: string | null; source_nom?: string | null; source_id?: string | null }) => Promise<Dossier["registre"]["officiel"]>;
+  /** Le registre remplacé : ce qui a été lu (null : « absent »), ou la lecture complète avec son état. */
+  registre?: (f: { name: string; canton: string | null; address?: string | null; source_nom?: string | null; source_id?: string | null }) => Promise<Dossier["registre"]["officiel"] | LectureRegistre>;
   /** La Feuille officielle suisse du commerce par n° IDE (fosc.ts). Dans un essai (registre ou service remplacés) : rien. */
   feuilleOfficielle?: (ide: string) => Promise<LectureFosc | null>;
 };
@@ -655,7 +677,10 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
 
   // 2. Le registre ouvert, lu par le code (gratuit).
   const { data: source } = await admin.from("architects").select("source_nom, source_id").eq("id", architectId).maybeSingle();
-  const lu = await (deps.registre ?? registreParLeCode)({ name: p.f.name, canton: p.f.canton, address: p.f.address, source_nom: source?.source_nom ?? null, source_id: source?.source_id ?? null }).catch(() => null);
+  const lecture: LectureRegistre = await (deps.registre ?? lireLeRegistre)({ name: p.f.name, canton: p.f.canton, address: p.f.address, source_nom: source?.source_nom ?? null, source_id: source?.source_id ?? null })
+    .then((x): LectureRegistre => (x && typeof x === "object" && "etat" in x && "officiel" in x ? (x as LectureRegistre) : { officiel: (x as Dossier["registre"]["officiel"]) ?? null, etat: x ? "lu" : "absent" }))
+    .catch((): LectureRegistre => ({ officiel: null, etat: "muet" }));
+  const lu = lecture.officiel;
   // La Feuille officielle suisse du commerce, par le n° IDE (gratuite) : capital, inscription, et les publications nettoyées
   // pour la consigne. Dans un essai (registre ou service remplacés), seulement si elle est remplacée aussi : aucune lecture réelle.
   const lireFosc = deps.feuilleOfficielle ?? (deps.registre || deps.demanderComplet ? async () => null : (ide: string) => lireLaFosc(ide));
@@ -664,7 +689,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
     fosc?.etat === "lue" ? { capital: fosc.capital, inscription: fosc.inscription, radiation: fosc.radiation, faillite: fosc.faillite } : null;
   const officiel: Dossier["registre"]["officiel"] = lu ? { ...lu, feuille } : null;
   const essaye: EssaisDuRegistre = {
-    registre: lu ? "lu" : "absent",
+    registre: lu ? "lu" : lecture.etat === "lu" ? "absent" : lecture.etat,
     feuille: fosc ? fosc.etat : "pas_lue",
     publications: fosc?.publications.length ?? 0,
   };
@@ -883,7 +908,7 @@ function feuilleLue(v: unknown): FeuilleDuDossier | null {
 function essaisLus(v: unknown): EssaisDuRegistre | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const e = v as Record<string, unknown>;
-  const registre = e.registre === "lu" || e.registre === "absent" ? e.registre : null;
+  const registre = (["lu", "absent", "plusieurs", "muet", "sans_localite"] as const).find((x) => x === e.registre) ?? null;
   const feuille = e.feuille === "lue" || e.feuille === "aucune" || e.feuille === "muette" || e.feuille === "pas_lue" ? e.feuille : null;
   if (!registre || !feuille) return null;
   const n = Number(e.publications);

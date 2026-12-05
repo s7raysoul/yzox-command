@@ -598,3 +598,36 @@ test("une société qui a déjà un site : « Site déjà connu : <domaine> » a
   const g = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
   assert.equal(g?.lectureGratuite, "Site déjà connu : zorglub-architectes.ch. Rien de vérifié sur le site.");
 });
+
+test("I2 registre : un état par cas (lu, pas d'entrée, plusieurs, pas de réponse, pas cherché) ; la carte le dit tel quel", async () => {
+  const { lireLeRegistre } = await import("./dossier");
+  // Un nom par cas : le registre garde une petite mémoire des recherches par nom.
+  const ligne = (localite: string, n = 1, nom = "Quidam Lu Sàrl") => ({ e: { value: `https://register.ld.admin.ch/zefix/company/${n}` }, nom: { value: nom }, canton: { value: "FR" }, localite: { value: localite }, cp: { value: "1700" }, rue: { value: "Rue de l'Essai 1" }, uid: { value: `CHE12345678${n}` }, forme: { value: "Société à responsabilité limitée" } });
+  const lecture = (lignes: unknown[]) => (async () => new Response(JSON.stringify({ results: { bindings: lignes } }), { status: 200, headers: { "content-type": "application/sparql-results+json" } })) as unknown as typeof fetch;
+  const f = (name: string) => ({ name, canton: "FR", address: "Rue de l'Essai 1, 1700 Fribourg" });
+  assert.equal((await lireLeRegistre(f("Quidam Lu Sàrl"), { fetch: lecture([ligne("Fribourg")]) })).etat, "lu");
+  assert.equal((await lireLeRegistre(f("Quidam Absent Sàrl"), { fetch: lecture([]) })).etat, "absent");
+  assert.equal((await lireLeRegistre(f("Quidam Double Sàrl"), { fetch: lecture([ligne("Fribourg", 1, "Quidam Double Sàrl"), ligne("Fribourg", 2, "Quidam Double Sàrl")]) })).etat, "plusieurs");
+  assert.equal((await lireLeRegistre(f("Quidam Panne Sàrl"), { fetch: (async () => new Response("panne", { status: 503 })) as unknown as typeof fetch })).etat, "muet");
+  assert.equal((await lireLeRegistre(f("Quidam Reseau Sàrl"), { fetch: (async () => Promise.reject(new Error("réseau"))) as unknown as typeof fetch })).etat, "muet");
+  let appels = 0;
+  const jamais = (async () => (appels++, new Response("{}"))) as unknown as typeof fetch;
+  assert.equal((await lireLeRegistre({ ...f("Quidam Sans Sàrl"), address: null }, { fetch: jamais })).etat, "sans_localite");
+  assert.equal((await lireLeRegistre({ ...f("Quidam Sans Sàrl"), canton: null }, { fetch: jamais })).etat, "sans_localite");
+  assert.equal(appels, 0, "rien n'est cherché sans localité");
+  // Jusqu'au dossier et à la carte.
+  const phrases: Record<string, RegExp> = {
+    absent: /Registre du commerce : pas d&#x27;entrée à ce nom\./,
+    plusieurs: /Registre du commerce : plusieurs entreprises à ce nom, aucune n&#x27;est choisie\./,
+    muet: /Registre du commerce : le registre n&#x27;a pas répondu\./,
+    sans_localite: /Registre du commerce : pas cherché, la fiche n&#x27;a pas de localité\./,
+  };
+  for (const [etat, phrase] of Object.entries(phrases)) {
+    const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
+    await chercherToutSurLeBureau(b.client, "a1", { ...deps(rapport()), registre: async () => ({ officiel: null, etat: etat as never }) });
+    const g = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+    assert.equal(g?.essaye?.registre, etat);
+    const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: null, gratuit: { dossier: g!, le: "2026-12-04T10:00:00Z", coutUsd: 0 } }));
+    assert.match(html, phrase, etat);
+  }
+});
