@@ -62,3 +62,83 @@ test("les morceaux seuls", () => {
   assert.equal(morceauxDeFonction("président, Fribourg"), "président");
   assert.equal(phraseSansLieux("Nouvelle société anonyme"), "Nouvelle société anonyme");
 });
+
+// ——— Quatrième relecture : textes libres, noms sans virgule, particules, nationalités en minuscules ———
+
+test("B1 textes libres : l'origine et le domicile sont retirés ; l'adresse du bureau reste", async () => {
+  const { sansOrigineNiDomicile, textePrive } = await import("./texte-prive");
+  const cas: [string, string][] = [
+    ["Associés et parts : Exemplo Jean, de Bulle, à Pully, sans parts publiées", "Associés et parts : Exemplo Jean, sans parts publiées"],
+    ["3 personnes dont Exemplo Jean, de Bulle, à Pully", "3 personnes dont Exemplo Jean"],
+    ["Exemplo Jean, mit Wohnsitz in Bern, Gesellschafter", "Exemplo Jean, Gesellschafter"],
+    ["Exemplo Anne, domiciliée à Pully, associée", "Exemplo Anne, associée"],
+    ["Exemplo Anna, domiciliata a Lugano", "Exemplo Anna"],
+    ["Hans Probe von Zürich, Basel, und Luzern, in Bern", "Hans Probe"],
+    ["Jean Exemplo (de Lausanne, à Pully), associé", "Jean Exemplo, associé"],
+    ["Bureau de Bulle, Rue de l'Essai 1, 1630 Bulle", "Bureau de Bulle, Rue de l'Essai 1, 1630 Bulle"],
+    ["Atelier fondé à Fribourg en 2001", "Atelier fondé à Fribourg en 2001"],
+  ];
+  for (const [entree, sortie] of cas) assert.equal(sansOrigineNiDomicile(entree), sortie, entree);
+  assert.ok(textePrive("Exemplo Jean, de Bulle, à Pully"));
+  assert.ok(textePrive("Hans Probe von Zürich in Bern"));
+  assert.ok(textePrive("mit Wohnsitz in Bern"));
+  assert.ok(!textePrive("Bureau de Bulle"));
+});
+
+test("B1 dossier : taille, « Pas trouvé » et note nettoyés avant d'être gardés et affichés", async () => {
+  const { dossierLu } = await import("./dossier");
+  const d = dossierLu({
+    version: 1,
+    registre: {},
+    bureau: { taille: "3 personnes dont Exemplo Jean, de Bulle, à Pully", source: "https://www.exemple.invalid/" },
+    nonTrouve: ["Associés et parts : Exemplo Jean, de Bulle, à Pully, sans parts publiées"],
+    note: "Exemplo Jean, von Zürich in Bern, est l'associé.",
+  });
+  assert.equal(d?.bureau.taille, "3 personnes dont Exemplo Jean");
+  assert.deepEqual(d?.nonTrouve, ["Associés et parts : Exemplo Jean, sans parts publiées"]);
+  for (const prive of ["Bulle", "Pully", "Zürich", "Bern"]) assert.ok(!JSON.stringify(d).includes(prive), prive);
+});
+
+test("B1 noms sans virgule et fonctions : le lieu est retiré", () => {
+  const noms: [string, string][] = [
+    ["Jean Exemplo (de Lausanne, à Pully)", "Jean Exemplo"],
+    ["Jean Exemplo de Lausanne à Pully", "Jean Exemplo"],
+    ["Jean Exemplo (Pully)", "Jean Exemplo"],
+    ["Hans Probe von Zürich in Bern", "Hans Probe"],
+    ["Jean Exemplo à Pully", "Jean Exemplo"],
+    ["Pierre de Meuron", "Pierre de Meuron"],
+  ];
+  for (const [entree, sortie] of noms) assert.equal(nomDePersonne(entree), sortie, entree);
+  assert.equal(morceauxDeFonction("associé gérant au Locle"), "associé gérant");
+  assert.equal(morceauxDeFonction("Gesellschafter in Bern"), "Gesellschafter");
+  assert.equal(morceauxDeFonction("associé gérant, de Bulle, à Pully"), "associé gérant");
+});
+
+test("mineur 1 : une particule en tête du nom n'est pas une origine", () => {
+  for (const [entree, sortie] of [
+    ["Da Exemplo, João", "Da Exemplo, João"],
+    ["Di Prova, Luca", "Di Prova, Luca"],
+    ["De Testaz, Pierre", "De Testaz, Pierre"],
+    ["Von Probe, Peter", "Von Probe, Peter"],
+    ["de Testaz, Pierre", "de Testaz, Pierre"],
+  ]) assert.equal(nomDePersonne(entree), sortie, entree);
+  assert.equal(texteFoscSansPrive("Associés: De Testaz, Pierre, de Bulle, à Pully, associé."), "Associés: De Testaz, Pierre, associé.");
+});
+
+test("I5 nationalités en minuscules, quelles qu'elles soient ; « und Luzern » n'est pas un nouveau nom", () => {
+  assert.equal(
+    texteFoscSansPrive("Associés: Exemplo, João, brésilien, à Renens VD, associé, avec signature individuelle."),
+    "Associés: Exemplo, João, associé, avec signature individuelle.",
+  );
+  assert.equal(
+    texteFoscSansPrive("Associée: Exemplo, Ewa, polonaise, à Lausanne, associée gérante, avec signature individuelle."),
+    "Associée: Exemplo, Ewa, associée gérante, avec signature individuelle.",
+  );
+  assert.equal(
+    texteFoscSansPrive("Eingetragene Personen: Probe, Hans, von Zürich, Basel, und Luzern, in Bern, Gesellschafter, mit Einzelunterschrift."),
+    "Eingetragene Personen: Probe, Hans, Gesellschafter, mit Einzelunterschrift.",
+  );
+  // Un vrai nouveau nom après des lieux reste.
+  assert.match(texteFoscSansPrive("Associés: Probe, Hans, von Bern, in Thun, associé, und Muster Anna, von Uri, in Zug, associée."), /und Muster Anna, associée/);
+  assert.equal(nomDePersonne("Exemplo, João, brésilien"), "Exemplo, João");
+});

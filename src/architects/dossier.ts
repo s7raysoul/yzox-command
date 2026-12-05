@@ -69,7 +69,7 @@ import { isSafePublicUrl } from "./safe-url";
 import { sourceInterdite } from "./sites-interdits";
 import { lireLaFosc, type LectureFosc } from "./fosc";
 import { morceauxDeFonction, nomDePersonne } from "./personnes-registre";
-import { textePrive } from "./texte-prive";
+import { sansOrigineNiDomicile, textePrive } from "./texte-prive";
 
 export { textePrive };
 
@@ -367,7 +367,10 @@ export function personneSure(q: Record<string, unknown>, sourceDe: (v: unknown) 
 
 /** Un texte libre du dossier (spécialité, réalisation, taille, « pas trouvé », note) : écarté s'il est privé. */
 const libre = (v: unknown, max: number): string | null => {
-  const t = court(v, max);
+  // L'origine et le domicile d'une personne sont d'abord retirés (« Exemplo Jean, de Bulle, à Pully » → « Exemplo Jean ») ;
+  // s'il reste un texte privé, la ligne est écartée.
+  const brut = court(v, max);
+  const t = brut ? sansOrigineNiDomicile(brut) : null;
   return t && !textePrive(t) ? t : null;
 };
 
