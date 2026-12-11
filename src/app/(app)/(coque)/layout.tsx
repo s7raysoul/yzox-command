@@ -1,3 +1,4 @@
+import { estAdministrateur } from "../_devis-a-comparer-ecrans/administrateur";
 import { EnTeteOrdinateur, EnTeteTelephone } from "../_coque/en-tete";
 import { MenuLateral } from "../_coque/menu-lateral";
 import { Onglets } from "../_coque/onglets";
@@ -6,11 +7,11 @@ import { EntrepriseErreur } from "../shell/entreprise-choix";
 
 // Pages avec la coque v4 : menu de gauche (ordinateur), en-tête et trois onglets (téléphone). Les fournisseurs (thème, police,
 // entreprise, recherche, messages) sont posés plus haut, par (app)/layout.tsx.
-export default function CoqueLayout({ children }: { children: React.ReactNode }) {
+export default async function CoqueLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div className="flex min-h-dvh">
-        <MenuLateral />
+        <MenuLateral administrateur={await estAdministrateur()} />
         {/* isolate : la lueur d'un écran (src/kit/lueur.tsx) se pose derrière l'en-tête, jamais devant. */}
         <div className="relative isolate flex min-w-0 flex-1 flex-col">
           <div className="mx-auto flex w-full max-w-[1280px] min-w-0 flex-1 flex-col">

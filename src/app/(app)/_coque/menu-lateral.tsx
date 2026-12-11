@@ -1,12 +1,12 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Plus, Scale } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { Marque } from "@/brand/marque";
 import { BoutonLien } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
-import { NOUVEAU_DEVIS, ONGLETS_MENU, OUTILS_MENU, entreeActive, type EntreeNav } from "./navigation";
+import { COMPARER_UN_DEVIS, NOUVEAU_DEVIS, ONGLETS_MENU, entreeActive, outilsPour, type EntreeNav } from "./navigation";
 
 function IconeMenu({ entree }: { entree: EntreeNav }) {
   const { pending } = useLinkStatus();
@@ -34,10 +34,11 @@ function EntreeMenu({ entree, active }: { entree: EntreeNav; active: boolean }) 
 
 /**
  * Menu de gauche de l'ordinateur (maquette D) : la marque, Aujourd'hui, Chantiers, Chercher, un filet, les outils, et
- * « Nouveau devis » en bas. Fixe pendant que la page défile.
+ * « Nouveau devis » en bas (et, pour un administrateur, « Comparer un devis » dessous). Fixe pendant que la page défile.
  */
-export function MenuLateral() {
-  const allumee = entreeActive(usePathname(), [...ONGLETS_MENU, ...OUTILS_MENU]);
+export function MenuLateral({ administrateur = false }: { /** « Devis à comparer » : administrateurs seulement. */ administrateur?: boolean }) {
+  const outils = outilsPour(administrateur);
+  const allumee = entreeActive(usePathname(), [...ONGLETS_MENU, ...outils]);
   return (
     <aside data-menu-lateral className="sticky top-0 hidden h-dvh w-[240px] shrink-0 flex-col border-r border-filet bg-barre px-3.5 pt-5 pb-6 lg:flex">
       <Marque taille="menu" className="mx-2 mb-4" />
@@ -49,7 +50,7 @@ export function MenuLateral() {
         </ul>
         <hr className="mx-2.5 my-3 border-filet" />
         <ul className="space-y-1">
-          {OUTILS_MENU.map((entree) => (
+          {outils.map((entree) => (
             <EntreeMenu key={entree.href} entree={entree} active={allumee === entree.href} />
           ))}
         </ul>
@@ -57,6 +58,11 @@ export function MenuLateral() {
       <BoutonLien href={NOUVEAU_DEVIS.href} icone={Plus} large className="mt-4">
         {NOUVEAU_DEVIS.label}
       </BoutonLien>
+      {administrateur && (
+        <BoutonLien href={COMPARER_UN_DEVIS.href} icone={Scale} variante="secondaire" taille="compacte" large className="mt-2">
+          {COMPARER_UN_DEVIS.label}
+        </BoutonLien>
+      )}
     </aside>
   );
 }

@@ -9,7 +9,8 @@ import { refusHorsEquipe } from "@/lib/equipe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 
-type ActionResult = { error?: string; message?: string } | null;
+/** `id` : le prix créé par addPriceItem (« Devis à comparer » le garde avec le geste qui l'a créé). */
+type ActionResult = { error?: string; message?: string; id?: string } | null;
 
 function fields(formData: FormData) {
   return {
@@ -27,11 +28,11 @@ export async function addPriceItem(companyId: string, _prev: ActionResult, formD
   const checked = checkPriceItem(fields(formData));
   if ("error" in checked) return { error: checked.error };
 
-  const { error } = await supabase.from("price_items").insert({ ...checked.value, company_id: companyId });
-  if (error) return { error: "Enregistrement impossible." };
+  const { data, error } = await supabase.from("price_items").insert({ ...checked.value, company_id: companyId }).select("id").single();
+  if (error || !data) return { error: "Enregistrement impossible." };
   revalidatePath(`/entreprises/${companyId}/prix`);
   revalidatePath(`/entreprises/${companyId}`);
-  return { message: "Prix ajouté." };
+  return { message: "Prix ajouté.", id: data.id };
 }
 
 export async function savePriceItem(itemId: string, _prev: ActionResult, formData: FormData): Promise<ActionResult> {

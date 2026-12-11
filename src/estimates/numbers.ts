@@ -46,7 +46,8 @@ const UNIT_ALIASES: [string, RegExp][] = [
 
 /** Unité ramenée à une forme commune, ou null si elle est inconnue (on ne compare alors pas). */
 export function normalizeUnit(unit: string | null | undefined) {
-  const text = (unit ?? "").toLowerCase().replace(/\./g, "").replace(/\s+/g, " ").trim();
+  // « Pce(s) », « Pièce(s) », « Jour(s) » : le pluriel entre parenthèses, tel que des devis l'impriment, est retiré.
+  const text = (unit ?? "").toLowerCase().replace(/\./g, "").replace(/\s+/g, " ").trim().replace(/\s*\(s\)$/, "");
   if (!text) return null;
   return UNIT_ALIASES.find(([, re]) => re.test(text))?.[0] ?? null;
 }

@@ -35,6 +35,8 @@ import { ContactForm } from "./contact-form";
 import { FindButton } from "./find-button";
 import { NatureDeLaFiche } from "./nature-de-la-fiche";
 import { NePlusContacter } from "./ne-plus-contacter";
+import { estAdministrateur } from "../../../_devis-a-comparer-ecrans/administrateur";
+import { CarteDevisAComparerDeLArchitecte } from "../../../_devis-a-comparer-ecrans/entrees";
 import { NotesForm } from "./notes-form";
 import { CeQuOnSait } from "./ce-qu-on-sait";
 import { Propositions, type Proposition } from "./propositions";
@@ -442,6 +444,9 @@ export default async function ArchitectPage({
             </div>
           </Carte>
         )}
+
+        {/* Lot « devis reçus » : c'est souvent l'architecte qui remet le devis d'un concurrent (administrateurs seulement). */}
+        {(await estAdministrateur()) && <CarteDevisAComparerDeLArchitecte architecteId={architect.id} />}
 
         <Carte titre="Ce qu'ont donné les envois">
           <dl className="grid grid-cols-2 gap-2 px-3.5 pb-2">

@@ -16,7 +16,8 @@ const rien = () => () => {};
  * Les pastilles d'entreprise ne servent à rien sur une page commune à tout le groupe (les prix d'achat, le carnet des
  * architectes : le même pour toutes les entreprises) : elles n'y sont pas montrées.
  */
-const PAGES_DU_GROUPE = ["/prix-achat", "/architectes"];
+// « Devis à comparer » : l'entreprise se choisit dans l'écran même (à quels prix comparer), pas par les pastilles.
+const PAGES_DU_GROUPE = ["/prix-achat", "/architectes", "/a-comparer"];
 export const pageDuGroupe = (chemin: string | null) => Boolean(chemin && PAGES_DU_GROUPE.some((p) => chemin === p || chemin.startsWith(`${p}/`)));
 
 /** ⌘ K sur Mac, Ctrl K ailleurs (Mac au rendu serveur). */

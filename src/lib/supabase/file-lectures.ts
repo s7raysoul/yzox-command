@@ -205,6 +205,13 @@ export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
   "day_counts",
   "day_gestures",
   "day_stakes",
+  // Devis à comparer (20261214100000) : STABLE. Le plafond et les fichiers orphelins sont légers ; « les prix des autres »
+  // est lourde et prend elle-même la place de la file commune (verrou 7320, 1 ; YZ503 au-delà de 7 s), sans passer par
+  // public.file_commune() : elle n'est donc pas dans FONCTIONS_DE_LA_FILE_COMMUNE.
+  "devis_recus_budget",
+  "devis_recus_entreprises_comparees",
+  "devis_recus_fichiers_orphelins",
+  "devis_recus_prix_par_travail",
   "dossier_series_a_nettoyer",
   "dossier_series_orphelins",
   "draft_holes",

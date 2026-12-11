@@ -9,6 +9,7 @@ import {
   Map as MapIcon,
   Printer,
   ReceiptSwissFranc,
+  Scale,
   SearchX,
   Settings,
   Store,
@@ -26,6 +27,7 @@ import { chercherPour, lireChantiers, type ChantierParCle, type FamilleLue, type
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
+import { estAdministrateur } from "../../_devis-a-comparer-ecrans/administrateur";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
@@ -77,6 +79,13 @@ const OUTILS: Outil[] = [
   { href: "/prix-achat", titre: "Prix d'achat", detail: "Matériel payé aux fournisseurs, pour tout le groupe", icone: ReceiptSwissFranc },
   { href: "/parametres", titre: "Réglages", detail: "Mon compte, alertes, affichage", icone: Settings },
 ];
+
+// Lot « devis reçus » : juste sous « Prix d'achat », pour les administrateurs seulement (décision du patron du 11.12.2026).
+const DEVIS_A_COMPARER: Outil = { href: "/a-comparer", titre: "Devis à comparer", detail: "Le devis d'une autre entreprise face à vos prix", icone: Scale };
+
+/** Les outils que ce membre voit : « Devis à comparer » sous « Prix d'achat », pour un administrateur. */
+const outilsPour = (administrateur: boolean) =>
+  administrateur ? OUTILS.flatMap((o) => (o.href === "/prix-achat" ? [o, DEVIS_A_COMPARER] : [o])) : OUTILS;
 
 // Écrans qui servent moins souvent, gardés à portée (ils étaient sur l'ancienne page Chercher).
 const AUSSI: Outil[] = [
@@ -161,7 +170,7 @@ export default async function ChercherPage({
           {texte && <p className="px-1 text-courant text-encre-2">Tapez au moins deux lettres.</p>}
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
             <Carte>
-              <Outils outils={OUTILS} />
+              <Outils outils={outilsPour(await estAdministrateur())} />
             </Carte>
             <Carte titre="Aussi">
               <Outils outils={AUSSI} />

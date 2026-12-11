@@ -6,9 +6,10 @@ import { lineTotal, type Confidence, type EstimatePosition } from "./positions";
 // Modèle par défaut : Claude Haiku 5.5 (rapprochement simple et économique). ESTIMATE_MODEL permet d'en choisir un autre.
 export const ESTIMATE_MODEL = process.env.ESTIMATE_MODEL || "claude-haiku-5-5";
 
-const CHUNK = 60;
+/** Le nombre de positions par appel (repris par la réservation du plafond des devis à comparer). */
+export const CHUNK = 60;
 const CONCURRENCY = 3;
-const MAX_LIBRARY = 3000;
+export const MAX_LIBRARY = 3000;
 
 const MATCH_SCHEMA = {
   type: "object",

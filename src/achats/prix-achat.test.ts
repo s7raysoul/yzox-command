@@ -241,7 +241,25 @@ const AIDE = (f: string) => f.startsWith("src/app/(app)/_poste-materiel/") || /^
 
 test("prix d'achat : rien de ce que voit un client ne lit les prix d'achat", () => {
   // Le module des achats, ses écrans, et l'aide devant un poste sans prix (lot « poste-materiel », _poste-materiel).
+  // Les devis reçus (src/devis-recus/) ne sont PAS permis en bloc (relecture du 11.12.2026) : seuls les fichiers qui chargent
+  // réellement un module des achats, et exactement ces modules-là (les décimales exactes et la lecture des factures, la
+  // préparation du dépôt, les acheteurs du groupe), jamais une table ni un seau des prix d'achat. Un nouvel import fait
+  // échouer l'essai : à décider en connaissance de cause.
   const permis = ["src/achats/", "src/app/(app)/(coque)/prix-achat/", "src/app/(app)/(plein-ecran)/prix-achat/", "src/app/api/achats/", "src/app/(app)/_poste-materiel/"];
+  const devisRecus: Record<string, string[]> = {
+    "src/devis-recus/chapitres-ia.ts": ["@/achats/lecture-facture"],
+    "src/devis-recus/depot.ts": ["@/achats/depot"],
+    "src/devis-recus/entreprises.ts": ["@/achats/lecture-facture"],
+    "src/devis-recus/lecture-devis-ia.ts": ["@/achats/lecture-facture-ia"],
+    "src/devis-recus/lecture-devis.ts": ["@/achats/lecture-facture"],
+    "src/devis-recus/tache.ts": ["@/achats/acheteurs", "@/achats/lecture-facture"],
+    "src/devis-recus/totaux.ts": ["@/achats/lecture-facture"],
+  };
+  for (const [f, modules] of Object.entries(devisRecus)) {
+    const code = sansCommentaires(f, readFileSync(f, "utf8"));
+    assert.deepEqual([...new Set([...code.matchAll(/from\s+["'](@\/achats[^"']*)["']/g)].map((m) => m[1]))].sort(), modules, f);
+    assert.doesNotMatch(code, /prix_achat|poste_materiel|_poste-materiel|SEAU_ACHATS|from\(["']achats["']\)/, f);
+  }
   // Les seuls fichiers du reste de l'application qui y touchent (lot « poste-materiel ») : le panneau d'un poste du devis, les
   // postes à chiffrer d'une offre, et le panneau d'un prix posé (la liste et sa page, qui lit les liens). Rien d'autre.
   const panneaux = new Set([
@@ -251,8 +269,17 @@ test("prix d'achat : rien de ce que voit un client ne lit les prix d'achat", () 
     "src/app/(app)/(plein-ecran)/entreprises/[id]/prix/page.tsx",
   ]);
   const exceptions = new Set(["src/jobs/run.ts", "src/lib/supabase/file-lectures.ts", "src/lib/database.types.ts"]);
+  // Le dépôt d'un devis à comparer (lot « devis reçus », administrateurs seulement) prépare son fichier comme le dépôt des
+  // factures (format, photo réduite, empreinte) : il ne charge que cette préparation et l'empreinte md5, rien des prix.
+  const depotDevis = "src/app/(app)/(plein-ecran)/a-comparer/nouveau/depot.tsx";
+  assert.deepEqual(
+    [...sansCommentaires(depotDevis, readFileSync(depotDevis, "utf8")).matchAll(/from\s+["'](@\/achats[^"']*)["']/g)].map((m) => m[1]),
+    ["@/achats/fichier-navigateur", "@/achats/md5"],
+    "le dépôt d'un devis à comparer ne charge que la préparation des fichiers et l'empreinte",
+  );
+  assert.doesNotMatch(sansCommentaires(depotDevis, readFileSync(depotDevis, "utf8")), /prix_achat|poste_materiel|SEAU_ACHATS/);
   const fautes = lister("src")
-    .filter((f) => !permis.some((p) => f.startsWith(p)) && !exceptions.has(f) && !panneaux.has(f))
+    .filter((f) => !permis.some((p) => f.startsWith(p)) && !exceptions.has(f) && !panneaux.has(f) && f !== depotDevis && !(f in devisRecus))
     .filter((f) => /@\/achats|prix_achat|poste_materiel|_poste-materiel|SEAU_ACHATS|from\(["']achats["']\)/.test(sansCommentaires(f, readFileSync(f, "utf8"))));
   assert.deepEqual(fautes, [], "un fichier hors du module lit les prix d'achat");
   // Les panneaux permis : rien de plus que l'aide (aucune lecture directe des tables des prix d'achat), et de @/achats ou de
@@ -310,12 +337,16 @@ test("prix d'achat : ni le PDF, ni l'Excel, ni les e-mails, ni la page du client
     // « Modifier un devis avec l'IA » : la consigne part du texte du patron et du devis enregistré, rien de l'aide.
     "src/app/(app)/_devis/consigne-actions.ts",
     ...lister("src/quotes").filter((f) => /\/(consigne|texte-ia)/.test(f)),
+    // Le PDF d'un devis et sa mise en page (pdf.tsx, pdf-layout.ts, pdf-signe.ts, pdf-envoye.ts…).
+    ...lister("src/quotes").filter((f) => /\/pdf[^/]*$/.test(f) && !f.endsWith(".test.ts")),
   ];
   assert.ok(departs.length > 25, "les pièces du client sont bien listées");
   // src/jobs/run.ts lance les tâches de fond, dont la lecture d'une facture (src/achats/tache.ts, exception du test d'avant) :
   // ses imports ne sont pas suivis ici, mais il ne charge rien de l'aide (vérifié juste après).
   const arrets = new Set(["src/jobs/run.ts"]);
-  const interdits = (f: string) => f.startsWith("src/achats/") || f.startsWith("src/app/(app)/_poste-materiel/");
+  // Les devis reçus (« Devis à comparer ») aussi : les prix des autres entreprises et le prix d'achat qu'ils liront restent
+  // aux administrateurs, jamais dans ce que voit un client.
+  const interdits = (f: string) => f.startsWith("src/achats/") || f.startsWith("src/app/(app)/_poste-materiel/") || f.startsWith("src/devis-recus/");
   const fautes = departs.flatMap((d) => [...charge(d, arrets)].filter(interdits).map((f) => `${d} → ${f}`));
   assert.deepEqual(fautes, []);
   assert.deepEqual([...charge("src/jobs/run.ts")].filter(AIDE), [], "les tâches de fond ne chargent rien de l'aide");

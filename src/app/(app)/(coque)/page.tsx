@@ -1,6 +1,6 @@
 import { lireLesDevisParEtat } from "@/quotes/par-etat";
 import { NOM_APPLICATION } from "@/brand/nom";
-import { Building2, Plus } from "lucide-react";
+import { Building2, FilePlus2, Plus, Scale } from "lucide-react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import {
@@ -61,7 +61,8 @@ import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
 import { LettresQuiSePreparent } from "./_aujourdhui/lettres-qui-se-preparent";
 import { nombresParFamille, texteAttestation } from "@/lettres/vos-lettres";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
-import { NOUVEAU_DEVIS } from "../_coque/navigation";
+import { COMPARER_UN_DEVIS, NOUVEAU_DEVIS } from "../_coque/navigation";
+import { estAdministrateur } from "../_devis-a-comparer-ecrans/administrateur";
 import { BoutonTour } from "../_tour/bouton-tour";
 import { TOUR_LIMITE_DEFAUT } from "@/chantiers/lecture-tour";
 import { pourLeJournal } from "@/lib/journal";
@@ -92,7 +93,7 @@ export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_AP
  */
 export default async function AujourdhuiPage() {
   const { supabase, user } = await requireUser();
-  const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
+  const [choix, lecture, administrateur] = await Promise.all([getChoix(), getLectureEntreprises(), estAdministrateur()]);
 
   // Lecture des entreprises manquée : ce n'est pas « aucune entreprise ».
   if (!lecture.lu) {
@@ -489,6 +490,18 @@ export default async function AujourdhuiPage() {
               </Bloc>
             </EnTeteDuMatin>
             {boutonTour(c.offresADecider)}
+            {/* Téléphone, administrateurs : « Comparer un devis » à côté de « Nouveau devis » (lot « devis reçus », 11.12.2026). Sur
+                ordinateur, les deux sont en bas du menu de gauche. */}
+            {administrateur && (
+              <div className="mt-3.5 grid grid-cols-2 gap-2.5 lg:hidden">
+                <BoutonLien href={NOUVEAU_DEVIS.href} icone={FilePlus2} variante="secondaire" taille="compacte" className="px-3">
+                  {NOUVEAU_DEVIS.label}
+                </BoutonLien>
+                <BoutonLien href={COMPARER_UN_DEVIS.href} icone={Scale} variante="secondaire" taille="compacte" className="px-3">
+                  {COMPARER_UN_DEVIS.label}
+                </BoutonLien>
+              </div>
+            )}
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
               <Bloc lecture={aRelireLu} attente={aRelireAttendu ? <Attente className="mt-5 h-[104px] rounded-tuile bg-carte-2" /> : null}>

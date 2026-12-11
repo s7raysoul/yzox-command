@@ -15,7 +15,7 @@ Fichier : `src/app/(app)/_coque/navigation.ts`.
 - Les pastilles d'entreprise du haut sont cachées sur les pages communes au groupe : Prix d'achat et Architectes
   (`pageDuGroupe`, `_coque/en-tete.tsx`).
 - **Sur ordinateur**, un menu à gauche : les mêmes trois, puis les outils **Délais** (`/agenda`), **Architectes**,
-  **Clients**, **Carte**, **Statistiques**, **Prix d'achat** (`/prix-achat`), **Réglages** (`/parametres`).
+  **Clients**, **Carte**, **Statistiques**, **Prix d'achat** (`/prix-achat`), **Devis à comparer** (`/a-comparer`, administrateurs seulement), **Réglages** (`/parametres`).
 - Une seule entrée s'allume à la fois : celle dont l'adresse est le plus long début de la page (`entreeActive`). L'onglet
   Chantiers s'allume aussi sur `/projets/{id}/contact`, le message commun, seule ancienne adresse encore vivante.
 - Le raccourci **Nouveau devis** mène à `/chantiers/devis/nouveau` (`NOUVEAU_DEVIS`).
@@ -368,6 +368,56 @@ Fichiers : `src/architects/carnet.ts` (adresse de la page → appel, réponse, p
   - Le lien `mailto:` ne se fait que pour une adresse simple (rien après elle) ; le lien `tel:` ne garde que les chiffres.
   - Les mots suivent la nature de la fiche (`src/architects/fiche.ts`) ; une source de canton « annuaire » se dit « D'après
     l'annuaire. ».
+
+## 5 septies. Devis à comparer (11.12.2026)
+
+Fichiers : `src/app/(app)/_devis-a-comparer-ecrans/` (mots, filtres, adresses : `ecran.ts`, testé ; le seul passage vers les
+actions : `appels.ts`), `(coque)/a-comparer/` (la liste), `(plein-ecran)/a-comparer/` (dépôt, comparaison, prix des autres).
+Le moteur et les actions : `src/devis-recus/`, `_devis-a-comparer/actions.ts`, `docs/devis-recus.md`.
+
+- **Administrateurs seulement** : l'entrée du menu (`administrateurs: true`, `outilsPour`), la ligne de Chercher sous « Prix
+  d'achat », le bouton de l'accueil (téléphone, à côté de « Nouveau devis » ; sur ordinateur, sous « Nouveau devis » en bas du
+  menu), la carte « Devis d'une autre entreprise » sur la fiche d'un chantier, la ligne « Comparer un devis reçu » sur la fiche
+  d'un architecte, le plafond dans les Réglages. Un autre membre ne voit rien de tout cela ; arrivé par une adresse, il lit
+  « Réservé aux administrateurs ». Le rôle vient du profil (`estAdministrateur`, une lecture légère gardée pour la requête).
+- **L'adresse est `/a-comparer`**, jamais `/devis-…` : le proxy range toute adresse qui commence par `/devis` dans l'espace du
+  client (`cheminDevis`) et y répond par la page neutre. Les pastilles d'entreprise du haut y sont cachées : l'entreprise se
+  choisit dans l'écran (à quels prix comparer).
+- **Le dépôt** : « Prendre en photo » et « Choisir un fichier », l'entreprise déjà choisie, le chantier relié quand on vient
+  de sa fiche, « Lire et comparer » en bas. Un PDF, ou une photo par page : « 3 photos, les pages d'un même devis », chaque
+  page avec son aperçu et « Retirer la page », « Une page de plus » (10 au plus). Plusieurs photos sont réduites et assemblées
+  dans le navigateur en un seul PDF (`photosEnPdf`), dit à l'écran (« Un PDF de 3 pages est prêt ») ; une photo seule part
+  telle quelle. Puis le chemin des factures (empreinte, seau privé). « Devis en lecture » suit la lecture (étapes en mots,
+  « Relancer la lecture » en cas d'échec) ; le dépôt est gardé dans ce navigateur.
+- **La comparaison** : en tête, le libellé, le verdict en grand (« Vous êtes 13 % plus cher », « Au même niveau, −4 % ») puis
+  la phrase du moteur repliée à trois lignes ; sans verdict net, la phrase du moteur est elle-même le titre. « Comparé à … » et
+  « Changer ». Les signaux du moteur en une bande orangée repliable. Les vues « Toutes / Sans prix / À la main / Comparées »
+  (rien n'est caché dans « Toutes ») et l'ordre (du devis, par chapitre ; ou ce qui pèse le plus). Au téléphone, la première
+  ligne se voit sans défiler.
+- **Une ligne** : son état en pastille, et pour une comparée le mot et l'écart exact (« Plus cher, +13 % ») ; « Leur prix » et
+  « Votre prix » côte à côte (« à donner » ; « rien à comparer » quand leur prix est 0 ou manque ; « imprimé …, avant leur
+  rabais » seulement pour un écart d'au moins 1 %) ; le numéro, le descriptif et les cotes dès que la comparaison les rend ;
+  « Lire tout » seulement quand le texte est vraiment coupé ; l'écart en francs ; d'où vient son prix ; la raison du moteur, telle quelle. Sans prix : la case « Votre
+  prix » sur place, puis le panneau (ses mots, jamais pré-remplis ; l'unité quand elle n'est pas imprimée ; « Aussi dans mes
+  prix posés » cochée d'office) ; « Ou choisir un de mes postes » ; « Prendre ce poste proposé » pour un rapprochement peu sûr.
+  Un chapitre au forfait : une seule case « Votre prix pour ce chapitre », les autres façons derrière un lien discret. En
+  alerte : « C'est bien le même travail », puis « Défaire ».
+- **« Préparer mon devis »** en barre du bas : un panneau qui annonce ce que fera le brouillon (lignes avec un de ses postes,
+  prix tapés, lignes à compléter ; sans poste ni prix, il le dit et ne propose pas de créer), titre facultatif, « Rien n'est
+  envoyé », puis l'éditeur ; s'il reste des lignes à compléter, le panneau les dit d'abord.
+- **Le menu ⋯** : « Relier à un chantier » (la recherche de la palette, une lecture par recherche tapée), « Ne plus le relier »,
+  « Retirer cette comparaison », « Effacer ce devis reçu » (confirmé dans un second panneau). « Voir le fichier » en tête : une
+  adresse de 60 secondes, demandée à chaque appui, ouverte dans un nouvel onglet.
+- **Son devis cible effacé** : la comparaison se lit seulement ; aucun geste, ni « Changer » ni « Préparer mon devis » ; le menu
+  ne garde que « Retirer cette comparaison ».
+- **La liste** : le libellé en entier (la nature des travaux distingue deux devis d'une même entreprise), puis le total, les
+  lignes, la date, « Face à … » ; le verdict arrive après l'affichage, en pastille (`verdictsDesComparaisons`).
+- **Le prix d'achat** n'apparaît jamais sur ces écrans (le champ `interne` n'est ni lu ni montré).
+- **Lectures** : la liste, 0 lourde (trois lectures de table, puis les verdicts après l'affichage, 0 lourde) ; la comparaison,
+  0 lourde ; la fiche d'un chantier, 0 lourde de plus (`devisDuChantier`, trois lectures de table, administrateurs) ; le dépôt,
+  0 (le plafond, léger) ; « Les prix des autres », 1 (sur son écran seulement) ; « Relier à un chantier », 1 par recherche tapée
+  (`project_overview`, comme la palette), jamais à l'ouverture. Pendant le rapprochement, `etatDuRapprochement` toutes les cinq
+  secondes (quatre lectures de table), puis la comparaison relue une fois.
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 

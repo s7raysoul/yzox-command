@@ -63,14 +63,14 @@ isOneToOne: true
                   ]
                 },"app_settings": {
                   Row: {
-                    "calendar_token": string | null,"coordonnees_budget_change_le": string | null,"coordonnees_budget_change_par": string | null,"coordonnees_budget_usd": number,"daily_collect_changed_at": string | null,"daily_collect_changed_by": string | null,"daily_collect_enabled": boolean,"digest_enabled": boolean,"digest_last_sent_at": string | null,"digest_recipients": (string)[],"digest_sender_company_id": string | null,"id": boolean,"updated_at": string
+                    "calendar_token": string | null,"coordonnees_budget_change_le": string | null,"coordonnees_budget_change_par": string | null,"coordonnees_budget_usd": number,"daily_collect_changed_at": string | null,"daily_collect_changed_by": string | null,"daily_collect_enabled": boolean,"devis_recus_budget_change_le": string | null,"devis_recus_budget_change_par": string | null,"devis_recus_budget_usd": number,"digest_enabled": boolean,"digest_last_sent_at": string | null,"digest_recipients": (string)[],"digest_sender_company_id": string | null,"id": boolean,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "calendar_token"?: string | null,"coordonnees_budget_change_le"?: string | null,"coordonnees_budget_change_par"?: string | null,"coordonnees_budget_usd"?: number,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
+                    "calendar_token"?: string | null,"coordonnees_budget_change_le"?: string | null,"coordonnees_budget_change_par"?: string | null,"coordonnees_budget_usd"?: number,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"devis_recus_budget_change_le"?: string | null,"devis_recus_budget_change_par"?: string | null,"devis_recus_budget_usd"?: number,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
                   }
                   Update: {
-                    "calendar_token"?: string | null,"coordonnees_budget_change_le"?: string | null,"coordonnees_budget_change_par"?: string | null,"coordonnees_budget_usd"?: number,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
+                    "calendar_token"?: string | null,"coordonnees_budget_change_le"?: string | null,"coordonnees_budget_change_par"?: string | null,"coordonnees_budget_usd"?: number,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"devis_recus_budget_change_le"?: string | null,"devis_recus_budget_change_par"?: string | null,"devis_recus_budget_usd"?: number,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -440,6 +440,206 @@ isOneToOne: true
       columns: ["updated_by"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"devis_recus": {
+                  Row: {
+                    "architect_id": string | null,"arrondi": number | null,"chemin_fichier": string,"commune": string | null,"controles": NonNullable<Json>,"cout_usd": number | null,"date_devis": string | null,"depose_le": string,"depose_par": string | null,"empreinte_fichier": string,"entreprise": string,"escompte_pct": number | null,"facteur_net": number | null,"id": string,"informations": NonNullable<Json>,"lignes_ttc": boolean,"localite": string | null,"modele": string | null,"monnaie": string,"nature": (string)[],"nombre_elements": number,"notes": NonNullable<Json>,"numero": string | null,"project_id": string | null,"rabais_montant": number | null,"rabais_pct": number | null,"somme_brute": number,"somme_lignes": number,"total_ht": number | null,"total_lignes": number | null,"total_ttc": number | null,"tva_montant": number | null,"tva_pct": number | null,"verdict_totaux": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "architect_id"?: string | null,"arrondi"?: number | null,"chemin_fichier": string,"commune"?: string | null,"controles"?: NonNullable<Json>,"cout_usd"?: number | null,"date_devis"?: string | null,"depose_le"?: string,"depose_par"?: string | null,"empreinte_fichier": string,"entreprise": string,"escompte_pct"?: number | null,"facteur_net"?: number | null,"id"?: string,"informations"?: NonNullable<Json>,"lignes_ttc"?: boolean,"localite"?: string | null,"modele"?: string | null,"monnaie"?: string,"nature"?: (string)[],"nombre_elements": number,"notes"?: NonNullable<Json>,"numero"?: string | null,"project_id"?: string | null,"rabais_montant"?: number | null,"rabais_pct"?: number | null,"somme_brute": number,"somme_lignes": number,"total_ht"?: number | null,"total_lignes"?: number | null,"total_ttc"?: number | null,"tva_montant"?: number | null,"tva_pct"?: number | null,"verdict_totaux": string
+                  }
+                  Update: {
+                    "architect_id"?: string | null,"arrondi"?: number | null,"chemin_fichier"?: string,"commune"?: string | null,"controles"?: NonNullable<Json>,"cout_usd"?: number | null,"date_devis"?: string | null,"depose_le"?: string,"depose_par"?: string | null,"empreinte_fichier"?: string,"entreprise"?: string,"escompte_pct"?: number | null,"facteur_net"?: number | null,"id"?: string,"informations"?: NonNullable<Json>,"lignes_ttc"?: boolean,"localite"?: string | null,"modele"?: string | null,"monnaie"?: string,"nature"?: (string)[],"nombre_elements"?: number,"notes"?: NonNullable<Json>,"numero"?: string | null,"project_id"?: string | null,"rabais_montant"?: number | null,"rabais_pct"?: number | null,"somme_brute"?: number,"somme_lignes"?: number,"total_ht"?: number | null,"total_lignes"?: number | null,"total_ttc"?: number | null,"tva_montant"?: number | null,"tva_pct"?: number | null,"verdict_totaux"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "devis_recus_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devis_recus_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devis_recus_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "devis_recus_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devis_recus_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devis_recus_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
+    }
+                  ]
+                },"devis_recus_chapitres": {
+                  Row: {
+                    "controle": string | null,"devis_id": string,"forfait": boolean,"hors_total": boolean,"montant": number | null,"numero": string | null,"rang": number,"titre": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "controle"?: string | null,"devis_id": string,"forfait"?: boolean,"hors_total"?: boolean,"montant"?: number | null,"numero"?: string | null,"rang": number,"titre"?: string | null
+                  }
+                  Update: {
+                    "controle"?: string | null,"devis_id"?: string,"forfait"?: boolean,"hors_total"?: boolean,"montant"?: number | null,"numero"?: string | null,"rang"?: number,"titre"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "devis_recus_chapitres_devis_id_fkey"
+      columns: ["devis_id"]
+isOneToOne: false
+      referencedRelation: "devis_recus"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"devis_recus_comparaisons": {
+                  Row: {
+                    "cible": string,"company_id": string,"cree_le": string,"cree_par": string | null,"devis_efface_le": string | null,"devis_id": string,"id": string,"ordre": number,"quote_id": string | null,"resume": Json | null,"resume_le": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cible": string,"company_id": string,"cree_le"?: string,"cree_par"?: string | null,"devis_efface_le"?: string | null,"devis_id": string,"id"?: string,"ordre"?: never,"quote_id"?: string | null,"resume"?: Json | null,"resume_le"?: string | null
+                  }
+                  Update: {
+                    "cible"?: string,"company_id"?: string,"cree_le"?: string,"cree_par"?: string | null,"devis_efface_le"?: string | null,"devis_id"?: string,"id"?: string,"ordre"?: never,"quote_id"?: string | null,"resume"?: Json | null,"resume_le"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "devis_recus_comparaisons_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devis_recus_comparaisons_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "devis_recus_comparaisons_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "devis_recus_comparaisons_devis_id_fkey"
+      columns: ["devis_id"]
+isOneToOne: false
+      referencedRelation: "devis_recus"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devis_recus_comparaisons_quote_id_fkey"
+      columns: ["quote_id"]
+isOneToOne: false
+      referencedRelation: "quotes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"devis_recus_depenses": {
+                  Row: {
+                    "cout_reserve_usd": number,"cout_usd": number,"devis_id": string | null,"etat": string,"id": string,"jetons_entree": number,"jetons_sortie": number,"modele": string,"reserve_le": string,"resultat": string | null,"solde_le": string | null,"sorte": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cout_reserve_usd": number,"cout_usd": number,"devis_id"?: string | null,"etat"?: string,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele": string,"reserve_le"?: string,"resultat"?: string | null,"solde_le"?: string | null,"sorte": string
+                  }
+                  Update: {
+                    "cout_reserve_usd"?: number,"cout_usd"?: number,"devis_id"?: string | null,"etat"?: string,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string,"reserve_le"?: string,"resultat"?: string | null,"solde_le"?: string | null,"sorte"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "devis_recus_depenses_devis_id_fkey"
+      columns: ["devis_id"]
+isOneToOne: false
+      referencedRelation: "devis_recus"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"devis_recus_gestes": {
+                  Row: {
+                    "article_id": string | null,"comparaison_id": string,"designation": string | null,"id": string,"poste_designation": string | null,"poste_id": string | null,"poste_prix": number | null,"postes": Json | null,"price_item_id": string | null,"prix": number | null,"prix_poses": boolean,"rang": number,"saisi_le": string,"saisi_par": string | null,"sorte": string,"unite": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "article_id"?: string | null,"comparaison_id": string,"designation"?: string | null,"id"?: string,"poste_designation"?: string | null,"poste_id"?: string | null,"poste_prix"?: number | null,"postes"?: Json | null,"price_item_id"?: string | null,"prix"?: number | null,"prix_poses"?: boolean,"rang": number,"saisi_le"?: string,"saisi_par"?: string | null,"sorte": string,"unite"?: string | null
+                  }
+                  Update: {
+                    "article_id"?: string | null,"comparaison_id"?: string,"designation"?: string | null,"id"?: string,"poste_designation"?: string | null,"poste_id"?: string | null,"poste_prix"?: number | null,"postes"?: Json | null,"price_item_id"?: string | null,"prix"?: number | null,"prix_poses"?: boolean,"rang"?: number,"saisi_le"?: string,"saisi_par"?: string | null,"sorte"?: string,"unite"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "devis_recus_gestes_comparaison_id_fkey"
+      columns: ["comparaison_id"]
+isOneToOne: false
+      referencedRelation: "devis_recus_comparaisons"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"devis_recus_lignes": {
+                  Row: {
+                    "chapitre_rang": number | null,"complement": string | null,"controle": string,"designation": string,"devis_id": string,"explication": string | null,"hauteur_mm": number | null,"hors_total": boolean,"largeur_mm": number | null,"montant": number | null,"niveau": string,"numero": string | null,"prix_unitaire": number | null,"quantite": number | null,"rang": number,"sorte": string,"surface_m2": number | null,"travaux": (string)[],"unite": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chapitre_rang"?: number | null,"complement"?: string | null,"controle": string,"designation": string,"devis_id": string,"explication"?: string | null,"hauteur_mm"?: number | null,"hors_total"?: boolean,"largeur_mm"?: number | null,"montant"?: number | null,"niveau": string,"numero"?: string | null,"prix_unitaire"?: number | null,"quantite"?: number | null,"rang": number,"sorte": string,"surface_m2"?: number | null,"travaux"?: (string)[],"unite"?: string | null
+                  }
+                  Update: {
+                    "chapitre_rang"?: number | null,"complement"?: string | null,"controle"?: string,"designation"?: string,"devis_id"?: string,"explication"?: string | null,"hauteur_mm"?: number | null,"hors_total"?: boolean,"largeur_mm"?: number | null,"montant"?: number | null,"niveau"?: string,"numero"?: string | null,"prix_unitaire"?: number | null,"quantite"?: number | null,"rang"?: number,"sorte"?: string,"surface_m2"?: number | null,"travaux"?: (string)[],"unite"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "devis_recus_lignes_devis_id_chapitre_rang_fkey"
+      columns: ["devis_id","chapitre_rang"]
+isOneToOne: false
+      referencedRelation: "devis_recus_chapitres"
+      referencedColumns: ["devis_id","rang"]
+    },{
+      foreignKeyName: "devis_recus_lignes_devis_id_fkey"
+      columns: ["devis_id"]
+isOneToOne: false
+      referencedRelation: "devis_recus"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"devis_recus_rapprochements": {
+                  Row: {
+                    "article_id": string | null,"comparaison_id": string,"confiance": string,"cree_le": string,"note": string | null,"origine": string,"poste_designation": string | null,"poste_id": string | null,"poste_prix": number | null,"postes": Json | null,"rang": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "article_id"?: string | null,"comparaison_id": string,"confiance": string,"cree_le"?: string,"note"?: string | null,"origine": string,"poste_designation"?: string | null,"poste_id"?: string | null,"poste_prix"?: number | null,"postes"?: Json | null,"rang": number
+                  }
+                  Update: {
+                    "article_id"?: string | null,"comparaison_id"?: string,"confiance"?: string,"cree_le"?: string,"note"?: string | null,"origine"?: string,"poste_designation"?: string | null,"poste_id"?: string | null,"poste_prix"?: number | null,"postes"?: Json | null,"rang"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "devis_recus_rapprochements_comparaison_id_fkey"
+      columns: ["comparaison_id"]
+isOneToOne: false
+      referencedRelation: "devis_recus_comparaisons"
       referencedColumns: ["id"]
     }
                   ]
@@ -2026,6 +2226,88 @@ isOneToOne: true
                            },
 "devis_question_en_attente":
 { Args: { "p_quote": string }; Returns: boolean
+                           },
+"devis_recu_comparaison":
+{ Args: { "p_auteur"?: string,"p_cible": string,"p_company": string,"p_devis": string,"p_quote"?: string }; Returns: Json
+                           },
+"devis_recu_comparaison_retirer":
+{ Args: { "p_auteur"?: string,"p_comparaison": string }; Returns: boolean
+                           },
+"devis_recu_enregistrer":
+{ Args: { "p_auteur"?: string,"p_chapitres": Json,"p_document": Json,"p_lignes": Json }; Returns: Json
+                           },
+"devis_recu_geste":
+{ Args: { "p_auteur"?: string,"p_comparaison": string,"p_geste": Json,"p_rang": number }; Returns: Json
+                           },
+"devis_recu_rapprocher":
+{ Args: { "p_auteur"?: string,"p_comparaison": string,"p_lignes": Json }; Returns: Json
+                           },
+"devis_recu_relier":
+{ Args: { "p_architecte"?: string,"p_auteur"?: string,"p_devis": string,"p_lien"?: string,"p_project"?: string }; Returns: Json
+                           },
+"devis_recu_resume_poser":
+{ Args: { "p_auteur"?: string,"p_comparaison": string,"p_resume": Json }; Returns: Json
+                           },
+"devis_recu_retirer":
+{ Args: { "p_auteur"?: string,"p_devis": string }; Returns: string
+                           },
+"devis_recus_auteur":
+{ Args: { "p_auteur": string }; Returns: string
+                           },
+"devis_recus_budget":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"devis_recus_choix":
+{ Args: { "p_article": string,"p_poste": string,"p_poste_designation": string,"p_poste_prix": number,"p_postes": Json,"p_prix": number,"p_sorte": string,"p_unite": string }; Returns: Json
+                           },
+"devis_recus_composition":
+{ Args: { "p_company": string,"p_postes": Json }; Returns: Json
+                           },
+"devis_recus_depenses_relier":
+{ Args: { "p_depenses": (string)[],"p_devis": string }; Returns: number
+                           },
+"devis_recus_entreprises_comparees":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "company_id": string,"comparaisons": number,"derniere": string,"devis": number
+            }[]
+                           },
+"devis_recus_fichiers_orphelins":
+{ Args: { "p_age"?: string }; Returns: string[]
+                           },
+"devis_recus_natures":
+{ Args: Record<PropertyKey, never>; Returns: (string)[]
+                           },
+"devis_recus_nombre_de_mots":
+{ Args: { "p_texte": string }; Returns: number
+                           },
+"devis_recus_poste_controle":
+{ Args: { "p_article": string,"p_company": string,"p_designation": string,"p_poste": string,"p_prix": number }; Returns: Json
+                           },
+"devis_recus_prix_par_travail":
+{ Args: { "p_company": string,"p_decalage"?: number,"p_limite"?: number,"p_recherche"?: string }; Returns: {
+              "article_id": string,"dernier_le": string,"designation": string,"devis": number,"facteur_inconnu": number,"lignes": number,"monnaie": string,"premier_le": string,"prix_max": number,"prix_median": number,"prix_min": number,"total": number,"unite": string
+            }[]
+                           },
+"devis_recus_regler_budget":
+{ Args: { "p_auteur"?: string,"p_budget_usd": number }; Returns: Json
+                           },
+"devis_recus_reserver":
+{ Args: { "p_cout_au_pire": number,"p_modele": string,"p_sorte": string }; Returns: Json
+                           },
+"devis_recus_resume_valide":
+{ Args: { "p_resume": Json }; Returns: boolean
+                           },
+"devis_recus_serveur_seulement":
+{ Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"devis_recus_solder":
+{ Args: { "p_cout_usd": number,"p_depense": string,"p_devis"?: string,"p_jetons_entree"?: number,"p_jetons_sortie"?: number,"p_modele"?: string,"p_resultat": string }; Returns: Json
+                           },
+"devis_recus_texte_sur":
+{ Args: { "p_max": number,"p_texte": string }; Returns: boolean
+                           },
+"devis_recus_unite_commune":
+{ Args: { "p_unite": string }; Returns: string
                            },
 "dossier_series_a_nettoyer":
 { Args: { "p_jours"?: number }; Returns: {

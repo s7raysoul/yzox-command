@@ -31,12 +31,16 @@ import { runConsigne, type ChargeConsigne } from "@/quotes/consigne-tache";
 import type { demanderALIA } from "@/quotes/consigne-ia";
 import { pourLeJournal } from "@/lib/journal";
 import { chaineOuverte, effacerNomsDesFichiers, enchainer, nettoyerLeSeau, prochaineEnFile, reprendreAvantLaCollecte, runAchat, type DependancesAchat } from "@/achats/tache";
+import { phraseDEchec, resultatApresEchec, sansDonneesApresReussite } from "@/devis-recus/depot";
+import { effacerNomsDesDevis, interrompreLesLecturesBloquees, nettoyerLeSeauDesDevis, runDevisRecu, type DependancesDevisRecu } from "@/devis-recus/tache";
 
 /**
  * « achats » : la lecture d'une facture déposée (src/achats/tache.ts), une par fichier ; jobs_type_check l'accepte depuis la
  * migration de la partie base du dépôt des factures.
+ * « devis_recu » : un devis à comparer déposé (lu, enregistré, comparé, rapproché), ou une comparaison à rapprocher
+ * (src/devis-recus/tache.ts) ; jobs_type_check l'accepte depuis 20261214100000.
  */
-export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact" | "achats";
+export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact" | "achats" | "devis_recu";
 
 type Payload = {
   projectId?: string;
@@ -388,6 +392,8 @@ export type DependancesDeLaTache = {
     proposerConsigne?: typeof demanderALIA;
     /** La lecture d'une facture déposée (les tests passent une fausse IA et les noms des entreprises). */
     achats?: DependancesAchat;
+    /** Un devis à comparer (les tests passent une fausse IA et le contexte). */
+    devisRecus?: DependancesDevisRecu;
     /**
      * « achats » : le début de la chaîne de lectures de cette fonction de fond (elle prend les suivantes en file tant que
      * son temps le permet, CHAINE_MAX_MS) ; absent, la chaîne commence avec cette tâche.
@@ -602,6 +608,11 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         // retirés du seau (la reprise des lectures est faite en tête du lot).
         const nomsEffaces = await effacerNomsDesFichiers(supabase).catch((e) => (console.error("Rattrapage : noms des fichiers déposés", (e as Error).message), null));
         const seauAchats = await nettoyerLeSeau(supabase).catch((e) => (console.error("Rattrapage : seau des factures", (e as Error).message), null));
+        // Devis à comparer : lectures coupées passées en échec, noms d'origine et lectures brutes effacés après un jour, fichiers
+        // qu'aucune lecture ne cite retirés du seau.
+        const devisInterrompus = await interrompreLesLecturesBloquees(supabase).catch((e) => (console.error("Rattrapage : devis à comparer en lecture", (e as Error).message), null));
+        const nomsDesDevis = await effacerNomsDesDevis(supabase).catch((e) => (console.error("Rattrapage : noms des devis déposés", (e as Error).message), null));
+        const seauDevis = await nettoyerLeSeauDesDevis(supabase).catch((e) => (console.error("Rattrapage : seau des devis à comparer", (e as Error).message), null));
         result = {
           ...traceDuMatin(decision),
           ...(alerte ? { alerte } : {}),
@@ -615,6 +626,9 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
           lectures,
           nomsEffaces,
           seauAchats,
+          devisInterrompus,
+          nomsDesDevis,
+          seauDevis,
         };
         break;
       }
@@ -690,10 +704,17 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         // écrit (une relance) porte la lecture déjà payée : elle est reprise, l'IA n'est pas payée deux fois.
         result = await runAchat(supabase, { jobId, payload: job.payload, avant: job.result }, deps.achats);
         break;
+      case "devis_recu":
+        // Un devis à comparer : lu par l'IA (sur le plafond du mois), contrôlé par le code, enregistré, comparé, rapproché. Le
+        // résultat déjà écrit (une relance) porte les lectures déjà payées : elles sont reprises.
+        result = await runDevisRecu(supabase, { jobId, payload: job.payload, avant: job.result, auteur: job.created_by }, deps.devisRecus);
+        break;
     }
+    // Une tâche « devis_recu » réussie ne garde rien du devis : ni nom d'origine, ni lectures brutes (relecture du 11.12.2026).
+    const garde = job.type === "devis_recu" ? sansDonneesApresReussite(job.payload, result) : null;
     await supabase
       .from("jobs")
-      .update({ status: "done", result: (result ?? null) as Json, finished_at: new Date().toISOString() })
+      .update({ status: "done", result: ((garde ? garde.result : result) ?? null) as Json, ...(garde ? { payload: garde.payload as NonNullable<Json> } : {}), finished_at: new Date().toISOString() })
       .eq("id", jobId);
     // Lettre de « Garder », enregistrée : un « Annuler » a pu passer entre sa dernière vérification et l'enregistrement du
     // résultat (il n'a alors pas encore vu la lettre). Relue après : plus gardé pour l'entreprise, la lettre qu'elle a écrite,
@@ -703,9 +724,17 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
       await retirerSiPlusGarde(supabase, (job.payload as Payload).projectId!, (job.payload as Payload).companyId!, ecrite);
     }
   } catch (e) {
+    // Un devis à comparer en échec : le résultat ne garde que les lectures déjà payées (une relance les reprend), jusqu'au
+    // ménage du matin ; la phrase d'échec ne porte jamais les détails d'une ligne refusée.
+    const devis = job.type === "devis_recu";
     await supabase
       .from("jobs")
-      .update({ status: "error", error: (e as Error).message, finished_at: new Date().toISOString() })
+      .update({
+        status: "error",
+        error: devis ? phraseDEchec((e as Error).message) : (e as Error).message,
+        ...(devis ? { result: resultatApresEchec((await supabase.from("jobs").select("result").eq("id", jobId).maybeSingle()).data?.result) } : {}),
+        finished_at: new Date().toISOString(),
+      })
       .eq("id", jobId);
   }
 

@@ -1,5 +1,7 @@
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { adresseNouveauDevis, motDuDevisDeChantier } from "@/quotes/etat-devis";
+import { estAdministrateur } from "../../../_devis-a-comparer-ecrans/administrateur";
+import { CarteDevisAComparerDuChantier } from "../../../_devis-a-comparer-ecrans/entrees";
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import { dossierOfficiel } from "@/chantiers/dossier-officiel";
 import { deNom, phraseEnRedaction } from "@/lettres/mots";
@@ -531,6 +533,8 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           reecritures={reecritures}
         />
         <Devis fiche={fiche} noms={court} jour={jour} projectId={id} />
+        {/* Lot « devis reçus » : administrateurs seulement (aucune lecture de plus que le rôle, déjà lu pour la requête). */}
+        {(await estAdministrateur()) && <CarteDevisAComparerDuChantier projectId={id} />}
         <LeProjet fiche={fiche} ouvert={!ligne || ligne.etape === "nouveau" || ligne.horsRail === "reserve"} deja={(ligne && titreAffiche(ligne)) || displayHeading(fiche.projet, { fallback: "Chantier" })} />
         <LeLieu fiche={fiche} projectId={id} />
         <Repli id="notes" titre="Notes de l'équipe" apercu={fiche.notes.length || undefined}>

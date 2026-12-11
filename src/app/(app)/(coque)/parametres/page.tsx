@@ -18,6 +18,8 @@ import { ChaqueMatin } from "./chaque-matin";
 import { DigestForm } from "./digest-form";
 import { MonCompte } from "./mon-compte";
 import { RechercheCoordonnees } from "./recherche-coordonnees";
+import { lireLePlafond } from "../../_devis-a-comparer-ecrans/appels";
+import { PlafondDevisAComparer } from "./plafond-devis-a-comparer";
 import { SourcesPanel } from "./sources-panel";
 import { TestDigestButton } from "./test-digest-button";
 
@@ -60,6 +62,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     // La recherche des coordonnées des architectes : une lecture lourde (le plafond), un compte et huit lignes du registre.
     lireEtatRecherche(supabase),
   ]);
+  // « Devis à comparer » : le plafond du mois, pour un administrateur seulement (devis_recus_budget, une lecture légère).
+  const plafondDevis = canEdit ? await lireLePlafond() : null;
   // « Arrêtée le … par … » : le nom de la personne qui l'a arrêtée (compte supprimé : la date seule).
   const { data: auteur } =
     !collecte.active && collecte.changeePar ? await supabase.from("profiles").select("full_name").eq("id", collecte.changeePar).maybeSingle() : { data: null };
@@ -127,6 +131,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             )}
           </Repli>
           <RechercheCoordonnees etat={coordonnees} peutChanger={canEdit} retour={retour} />
+          {canEdit && <PlafondDevisAComparer depart={plafondDevis && !("error" in plafondDevis) ? plafondDevis : null} />}
           <SourcesPanel arretee={!collecte.active} />
         </div>
       </div>

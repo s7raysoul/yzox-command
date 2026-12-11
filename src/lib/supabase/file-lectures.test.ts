@@ -457,6 +457,9 @@ test("toute fonction appelée par l'application est classée : celles qui lisent
   for (const f of fichiers("src")) for (const m of readFileSync(f, "utf8").matchAll(/\.rpc\(\s*"([a-z_0-9]+)"/g)) appelees.add(m[1]);
   const GESTES = [
     "accept_quote_signed", "analyse_rendre", "architecte_ajouter", "analyse_reserver", "bibliotheque_remplacer", "bordereau_confirmer", "bordereau_telecharge", "chiffrage_reserver", "coordonnees_reserver", "coordonnees_reserver_session", "coordonnees_reserver_sans_ia", "architectes_proposition_garder", "architectes_proposition_ecarter", "coordonnees_solder", "devis_annuler_laisser", "devis_laisser", "index_price_items",
+    // Devis à comparer (20261214100000) : les écritures (VOLATILE).
+    "devis_recu_comparaison", "devis_recu_comparaison_retirer", "devis_recu_enregistrer", "devis_recu_geste", "devis_recu_rapprocher", "devis_recu_relier", "devis_recu_resume_poser",
+    "devis_recu_retirer", "devis_recus_depenses_relier", "devis_recus_regler_budget", "devis_recus_reserver", "devis_recus_solder",
     "lettre_exportee", "lettre_exportee_remettre", "lettre_imprimee", "lettre_ouverte_messagerie", "notes_verifier", "notes_verifier_tranche", "offre_deposer", "offre_retirer_depot",
     "poste_materiel_delier", "poste_materiel_lier",
     "prix_achat_enregistrer", "prix_achat_garder", "prix_achat_ligne_de_cote", "prix_achat_retirer",
