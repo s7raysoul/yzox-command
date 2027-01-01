@@ -164,6 +164,18 @@ export function lienListe(cible: ({ etape: Etape } | { liste: AutreListe }) & Pa
   return `/chantiers?${q.toString()}`;
 }
 
+/** Suite de Gardé à Signé. La clé de la colonne vaut pour cette étape, ce type et ces entreprises, sans seuil de note. */
+export function lienSuiteEtape(
+  etape: Exclude<Etape, "nouveau">,
+  selection: FiltresChantiers & { entreprise: string | null },
+  cle: string | null | undefined,
+  position: number,
+): string | null {
+  if (!cle) return null;
+  const debut = lienListe({ etape, ...selection }, selection.entreprise);
+  return `${debut}&${new URLSearchParams({ apres: cle, p: String(position) })}`;
+}
+
 /**
  * Un ancien lien de la liste des projets (`?etat=gardes`, renvoyé de /projets) : l'adresse de la liste qui fait ce travail
  * aujourd'hui, pour que l'adresse dise l'étape ; null si l'adresse n'en porte pas (ou dit déjà l'étape ou la liste).

@@ -220,6 +220,16 @@ begin
     perform pg_temp.refus(format('select public.chantiers_ecran(%L, p_apres_cle => %L, p_sorte => %L)', ids, tout #>> '{nouveau,suite_cle}', s));
     perform pg_temp.refus(format('select public.chantiers_ecran(%L, p_apres_cle => %L, p_sorte => %L, p_depart_note => ''4'')', ids, cle, s));
 
+    -- Même passage qu'après les 300 lignes d'une colonne, avec une limite réduite pour forcer la suite.
+    -- La première clé vient de l'écran, la suite de la seule page demandée, sans seuil de note sur Gardé.
+    attendu := public.chantiers_ecran(ids, 0, p_note_min => 4, p_limite_etapes => 1, p_sorte => s) #> '{etapes,garde}';
+    cle := attendu ->> 'suite_cle';
+    suite := public.chantiers_page(ids, 'garde', 1, p_apres_cle => cle, p_sorte => s);
+    assert (attendu ->> 'suite')::boolean and not (suite ->> 'suite')::boolean and (suite ->> 'total')::int = 2
+      and (attendu -> 'lignes') || (suite -> 'lignes') = e #> '{etapes,garde,lignes}', s || ' suite de Gardé sans doublon';
+    perform pg_temp.refus(format('select public.chantiers_page(%L, ''garde'', p_apres_cle => %L, p_sorte => %L)', ids, cle, autre));
+    perform pg_temp.refus(format('select public.chantiers_page(%L, ''contacte'', p_apres_cle => %L, p_sorte => %L)', ids, cle, s));
+
     -- departDepuisNote additionne les effectifs du filtre, en partant des nombres sans seuil. Le départ s'applique
     -- au contenu comme au champ « apres », même si la note demandée est cachée par le seuil.
     notes := e #> '{nouveau,chiffres,nouveau_par_note}';

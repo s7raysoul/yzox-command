@@ -9,6 +9,7 @@ import {
   etatDevis,
   etatGarde,
   lienChantier,
+  lienSuiteEtape,
   lireAutreListe,
   lireEtape,
   phraseEtat,
@@ -201,6 +202,12 @@ test("la fiche conserve la liste, le type, la note et l'entreprise, sans transme
   assert.equal(lienChantier(ligne(), "chantiers:ecarte", null, filtres), "/chantiers/p1?depuis=chantiers:ecarte&type=enquete&note=4");
   assert.equal(lienChantier(ligne(), null, "toutes", { type: "appel_offres" }), "/chantiers/p1?type=appel_offres&entreprise=toutes");
   assert.equal(lienChantier(ligne({ projectId: null, quoteId: "q1" }), null, "c1", filtres), "/chantiers/devis/q1");
+});
+
+test("la suite de Gardé emporte la clé de cette colonne, le type, l'entreprise et la note pour le retour", () => {
+  const selection = { type: "appel_offres", note: 4, entreprise: "c1" } as const;
+  assert.equal(lienSuiteEtape("garde", selection, "abc+/=", 301), "/chantiers?etape=garde&type=appel_offres&note=4&entreprise=c1&apres=abc%2B%2F%3D&p=301");
+  assert.equal(lienSuiteEtape("garde", selection, undefined, 301), null);
 });
 
 test("la promesse : le nombre d'une étape est le nombre de lignes montrées, pour toutes les entreprises et pour une seule", async () => {
