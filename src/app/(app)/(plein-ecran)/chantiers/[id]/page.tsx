@@ -263,9 +263,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const devisLigne = ligne?.quoteId ? fiche.devis.find((q) => q.id === ligne.quoteId) : null;
   // Jamais « /entreprises/undefined/… » : sans entreprise connue pour ce devis, pas de lien.
   const entrepriseDevis = devisLigne?.company_id ?? ligne?.entreprises[0];
-  // Signé par une lettre ou une offre avec un devis perdu sur la ligne : pas de « Ouvrir le devis » vers ce devis perdu
-  // (sansDevisPerduEnSigne, vu au navigateur, finitions du lot 8).
-  const quoteIdDeLaLigne = ligne ? sansDevisPerduEnSigne(ligne).quoteId : null;
+  // Le devis perdu reste dans l’historique. Il ne fournit ni l’action principale ni le montant d’un suivi en cours.
+  const attenteSansNumero = ligne?.etape === "devis" && (ligne.sousEtat === "offre_deposee" || ligne.sousEtat === "devis_note");
+  const quoteIdDeLaLigne = ligne && !attenteSansNumero ? sansDevisPerduEnSigne(ligne).quoteId : null;
   const devisHref = quoteIdDeLaLigne && entrepriseDevis ? lienDuDevis(quoteIdDeLaLigne) : null;
   // Une entreprise dont l'IA écrit déjà la lettre n'est pas « à préparer » : le bouton du bas dit que la rédaction est en cours.
   const aPreparer =
@@ -321,7 +321,16 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       : undefined;
   const enReecriture = !offre && ligne?.etape === "garde" && ligne.entreprises.some((c) => reecritures.has(c));
   // Une offre déposée (N9) : le bas de page mène à elle (le résultat, ou retirer le dépôt).
-  const offreDeposeeVue = offre ? fiche.brouillons.find((d) => d.kind === "offre" && d.depose_le && (!choix || d.company_id === choix.id)) : undefined;
+  // En « Toutes », l’ordre des brouillons n’est pas celui des étapes. Le bouton et la date désignent
+  // le même dépôt en attente parmi les entreprises du chantier. Un devis actif garde la priorité.
+  const depots = offre ? fiche.brouillons.filter((d) => d.kind === "offre" && d.depose_le && (!choix || d.company_id === choix.id)) : [];
+  const enAttente = ligne?.sousEtat === "offre_deposee"
+    ? depots
+        .filter((d) => ligne.entreprises.includes(d.company_id) && d.outcome !== "perdu" && d.outcome !== "gagne")
+        .sort((a, b) => Date.parse(a.depose_le!) - Date.parse(b.depose_le!) || a.company_id.localeCompare(b.company_id))[0]
+    : undefined;
+  const offreDeposeeVue = ligne?.etape === "devis" ? enAttente : depots[0];
+  const depotBloquant = enAttente ?? depots[0];
   const actionVue: typeof action = enReecriture
     ? { sorte: "redaction", libelle: "La lettre se réécrit…" }
     : offreDeposeeVue && (!action || action.sorte === "ouvrir")
@@ -376,10 +385,8 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   );
   const sansDecision = ligne?.etape === "garde" && !envoiEnCours && !decisionVue && !envoye && !fiche.message;
   // En attente d'une décision, l'en-tête décrit le chantier sans lui attribuer le numéro ni le montant d'un ancien devis.
-  const attenteSansNumero = ligne?.etape === "devis" && (ligne.sousEtat === "offre_deposee" || ligne.sousEtat === "devis_note");
-  const deposee = ligne?.sousEtat === "offre_deposee" ? fiche.brouillons.find((d) => d.kind === "offre" && d.depose_le && (!choix || d.company_id === choix.id)) : undefined;
-  const phraseAttente = deposee?.depose_le
-    ? `Offre déposée le ${longDate(deposee.depose_le)}${deposee.depose_par ? ` ${texteFacon(deposee.depose_par)}` : ""}`
+  const phraseAttente = enAttente?.depose_le
+    ? `Offre déposée le ${longDate(enAttente.depose_le)}${enAttente.depose_par ? ` ${texteFacon(enAttente.depose_par)}` : ""}`
     : attenteSansNumero ? etatDevis({ ...ligne, devis: null }, jour).texte : null;
   const montant = ligne && !attenteSansNumero && (ligne.etape === "devis" || ligne.etape === "signe") ? montantDeLaLigne(ligne) : null;
   // Pendant la réécriture (N4), la phrase ne dit pas ce qui manque à l'ancienne lettre ; un appel manqué dit son rappel (N3).
@@ -552,7 +559,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
             refus={refusReprise}
             // « …retirez d'abord le dépôt » (ou « effacez d'abord le résultat, puis retirez le dépôt ») : le lien vers l'offre
             // déposée, où se font les deux gestes.
-            lienRefus={refusReprise && /retirez (d'abord )?le dépôt/.test(refusReprise) ? (fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le) ? lienOffre(fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le)!.company_id) : null) : null}
+            lienRefus={refusReprise && depotBloquant && /retirez (d'abord )?le dépôt/.test(refusReprise) ? lienOffre(depotBloquant.company_id) : null}
           />
         )}
       </div>

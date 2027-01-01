@@ -65,6 +65,12 @@ export function retourMessageCommun(id: string, recherche: ParametresLettreOffre
   return lienRetourFiche(id, { depuis });
 }
 
+/** Après l’envoi d’une lettre commune, « Voir le suivi » ouvre Contacté avec les mêmes filtres. */
+export function suiviMessageCommun(recherche: ParametresLettreOffre, actives: readonly { id: string }[]) {
+  const { lien, filtres } = lireNavigationFiche(recherche.retour === "chantier" ? recherche : {}, actives);
+  return lienListe({ etape: "contacte", ...filtres }, lien);
+}
+
 /** Une liste qui ouvre directement le document garde la priorité sur le retour à la fiche. */
 export function retourLettreOffre(id: string, retour: ParametresLettreOffre["retour"], navigation: NavigationFiche) {
   const direct = retourSur(retour);

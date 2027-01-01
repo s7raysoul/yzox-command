@@ -92,12 +92,14 @@ function sentence(text: string) {
  */
 export function ContactEditor({
   heading,
+  suiviHref,
   today,
   contact,
   companies,
   architect,
 }: {
   heading: string;
+  suiviHref: string;
   today: string;
   contact: EditorContact;
   companies: EditorCompany[];
@@ -306,7 +308,7 @@ export function ContactEditor({
         <Notice tone="success" icon={<CircleCheck aria-hidden />}>
           {sentence(`Envoyé${contact.sentAt ? ` le ${shortDate(contact.sentAt, today)}` : ""}${contact.sentVia ? ` ${VIA_LABELS[contact.sentVia] ?? ""}` : ""}`)}
           {contact.nextActionOn && ` ${sentence(`Prochaine action le ${shortDate(contact.nextActionOn, today)}`)}`}{" "}
-          <Link href="/chantiers?etape=contacte" className="font-medium underline">
+          <Link href={suiviHref} prefetch={false} className="font-medium underline">
             Voir le suivi
           </Link>
         </Notice>

@@ -2,7 +2,7 @@ import { MessagesSquare } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { autreEntrepriseDuLien, retourMessageCommun, type ParametresLettreOffre } from "@/app/(app)/(plein-ecran)/chantiers/[id]/navigation-fiche";
+import { autreEntrepriseDuLien, retourMessageCommun, suiviMessageCommun, type ParametresLettreOffre } from "@/app/(app)/(plein-ecran)/chantiers/[id]/navigation-fiche";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -137,6 +137,7 @@ export default async function ContactPage({
         // « erreur », il garde la saisie, la case de la fiche de l'architecte et le message de résultat.
         key={["pret", "a_imprimer", "erreur"].includes(contact.status) ? "modifiable" : contact.status}
         heading={heading}
+        suiviHref={suiviMessageCommun(recherche, actives)}
         today={today}
         contact={{
           id: contact.id,

@@ -23,7 +23,7 @@ test("la fiche et la lettre commune gardent les choix de la liste et distinguent
     entree.exports = { ...initial, ...fonctions };
     t.after(() => { entree.exports = initial; });
   }
-  const tables: Record<string, unknown> = { jobs: [], projects: projet, project_contacts: message, project_matches: [], companies: [actives[1]] };
+  const tables: Record<string, unknown> = { jobs: [], projects: projet, offer_drafts: null, project_contacts: message, project_matches: [], companies: [actives[1]] };
   const supabase = {
     from(table: string) {
       assert.ok(Object.hasOwn(tables, table), table);
@@ -40,7 +40,7 @@ test("la fiche et la lettre commune gardent les choix de la liste et distinguent
     hors_rail: null, blocage: null, echeance_type: null, liasse_regle: null, tri: "un_par_un", listes: ["garde"],
   } as LigneBrute);
   const fiche = {
-    jour, entreprises: actives, matches: [], brouillons: [], notes: [], lieu: {}, projet: { ...projet, kind: "enquete" },
+    jour, entreprises: actives, matches: [], brouillons: [] as Record<string, unknown>[], notes: [], lieu: {}, projet: { ...projet, kind: "enquete" },
     message: message as typeof message | null, devis: [] as (typeof perdu)[],
   };
   let url = new URL("https://erigo.test");
@@ -72,6 +72,9 @@ test("la fiche et la lettre commune gardent les choix de la liste et distinguent
     assert.equal(page.split(`href="${lettre}"`).length - 1, 2);
     assert.ok((await rendre(lettre)).includes(`href="${chantier}"`));
     assert.ok(page.includes(`href="/chantiers?etape=garde&${filtres}"`));
+    tables.project_contacts = { ...message, status: "envoye", sent_at: "2026-11-16T11:00:00Z" };
+    assert.ok((await rendre(lettre)).includes(`href="/chantiers?etape=contacte&${filtres}"`), "Voir le suivi conserve les filtres");
+    assert.ok((await rendre(`/projets/${id}/contact?${filtres}`)).includes('href="/chantiers?etape=contacte"'), "accès direct sans filtres de fiche");
     // Si la lettre disparaît, la flèche et « Ouvrir le chantier » retrouvent toutes les deux la fiche filtrée.
     tables.project_contacts = null;
     assert.equal((await rendre(lettre)).split(`href="${chantier}"`).length - 1, 2);
@@ -91,11 +94,28 @@ test("la fiche et la lettre commune gardent les choix de la liste et distinguent
       const page = (await rendre(`/chantiers/${id}`)).replaceAll("\u2060", "").replaceAll("\u00a0", " ");
       const [entete, offres] = page.split('id="offres"');
       assert.doesNotMatch(entete, /2026-001|CHF 125|[Pp]erdu/);
+      assert.doesNotMatch(page, /Ouvrir le devis/, "le devis perdu ne fournit pas le bouton principal");
       if (sousEtat === "offre_deposee") assert.match(entete, /Offre déposée, en attente de la décision/);
       assert.ok(offres.includes("Devis n° 2026-001 : perdu"));
       assert.ok(offres.includes("Devis n° 2026-002 : à finir"));
     });
   }
+
+  await t.test("en Toutes, le dépôt perdu de A ne masque ni la date ni le lien du dépôt en attente de B", async () => {
+    ligne.sousEtat = "offre_deposee";
+    ligne.sorte = fiche.projet.kind = "appel_offres";
+    ligne.entreprises = [B];
+    const depot = { kind: "offre", status: "brouillon", created_at: jour, updated_at: jour, sent_at: null, depose_par: "simap", outcome_amount: null, send_error: null };
+    fiche.brouillons = [
+      { ...depot, id: "a", company_id: A, depose_le: "2026-11-12T10:00:00Z", outcome: "perdu" },
+      { ...depot, id: "b", company_id: B, depose_le: "2026-11-14T10:00:00Z", outcome: null },
+    ];
+    const page = (await rendre(`/chantiers/${id}?depuis=chantiers%3Adevis&type=appel_offres&note=4&entreprise=toutes`)).replaceAll("\u2060", "").replaceAll("\u00a0", " ");
+    assert.match(page.split('id="offres"')[0], /Offre déposée le 14 novembre/);
+    assert.match(page.slice(page.lastIndexOf("<a ")), new RegExp(`href="/chantiers/${id}/offre/${B}\\?depuis=chantiers%3Adevis&type=appel_offres&note=4&entreprise=toutes"`));
+    ligne.entreprises = [A];
+    fiche.brouillons = [];
+  });
 
   await t.test("les prix manquants restent visibles sur le seul devis qui donne son état au chantier", async () => {
     ligne.quoteId = "q2";
