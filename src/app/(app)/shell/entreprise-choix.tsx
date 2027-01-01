@@ -19,7 +19,7 @@ type EntrepriseContexte = {
   entreprises: EntrepriseChoix[];
   /** null : « Toutes les entreprises ». */
   choix: EntrepriseChoix | null;
-  /** Optimiste ; sur /projets, /carte, /suivi seulement, retire ?entreprise= (§ 2.9). */
+  /** Optimiste, retire le paramètre de liste ?entreprise= sur Chantiers et la Carte (§ 2.9). */
   choisir(id: string | null): void;
   enCours: boolean;
   /** « Entreprise introuvable. » ou « Choix non enregistré. Réessayez. » ; null sinon. */
@@ -130,6 +130,12 @@ export function EntrepriseProvider({
     // adresseApresChoix. Ailleurs, ?entreprise= reste dans l'adresse.
     const adresse = adresseApresChoix(window.location, id !== affiche);
     if (id === affiche && !adresse) return;
+    // L'action du cookie relit déjà la page. Donner d'abord au routeur l'adresse de début évite de lire
+    // l'ancienne sélection puis de relancer Chantiers. Sans changement de cookie, router.replace reste nécessaire.
+    const avant = adresse && id !== affiche && window.location.pathname === "/chantiers" ? window.location.href : null;
+    const retablirAdresse = () => {
+      if (avant && window.location.pathname + window.location.search + window.location.hash === adresse) window.history.replaceState(null, "", avant);
+    };
     setErreur(null);
     setAnnoncer(true);
     focusAvant.current = document.activeElement;
@@ -137,16 +143,19 @@ export function EntrepriseProvider({
       poserOptimiste(id);
       try {
         if (id !== affiche) {
+          if (avant) window.history.replaceState(null, "", adresse);
           const { error } = await choisirEntreprise(id);
           if (error) {
+            retablirAdresse();
             setErreur(error);
             setAnnoncer(false);
             return;
           }
           prevenirOnglets(id);
         }
-        if (adresse) router.replace(adresse, { scroll: false });
+        if (adresse && !avant) router.replace(adresse, { scroll: false });
       } catch (e) {
+        retablirAdresse();
         // Le choix d'avant revient à la fin de la transition ; l'avis en tête de page et sous le choix dit pourquoi.
         setErreur(ERREUR_RESEAU);
         setAnnoncer(false);
