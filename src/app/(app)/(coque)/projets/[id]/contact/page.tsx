@@ -2,6 +2,8 @@ import { MessagesSquare } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { autreEntrepriseDuLien, retourMessageCommun, type ParametresLettreOffre } from "@/app/(app)/(plein-ecran)/chantiers/[id]/navigation-fiche";
+import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -12,7 +14,6 @@ import { readContactContent } from "@/contacts/content";
 import { MESSAGE_COMMUN_DEPUIS_L_APPLICATION } from "@/contacts/send";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
-import { originHref, originParam } from "@/lib/origins";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { companiesWithMail } from "@/mail/send";
@@ -39,35 +40,26 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: "Message commun" };
 }
 
-/** Retour vers la page du chantier, avec l'origine qu'elle avait (Aujourd'hui, Délais…), comme le retour de la page. */
-function projectBack(id: string, depuis: unknown, retour: unknown) {
-  const value = typeof depuis === "string" ? depuis : null;
-  // Ouvert depuis la page d'un chantier (lot 3) : le retour y ramène, avec l'origine qu'elle avait (Aujourd'hui, Chantiers).
-  if (retour === "chantier") return `/chantiers/${id}${value ? `?depuis=${encodeURIComponent(value)}` : ""}`;
-  const origin = originHref(value);
-  if (!origin) return `/chantiers/${id}`;
-  const query = new URLSearchParams({ depuis: originParam(value) ?? origin.origin });
-  return `/chantiers/${id}?${query.toString()}`;
-}
-
 export default async function ContactPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ depuis?: string | string[]; retour?: string | string[] }>;
+  searchParams: Promise<ParametresLettreOffre>;
 }) {
-  const [{ id }, { depuis, retour }] = await Promise.all([params, searchParams]);
+  const [{ id }, recherche] = await Promise.all([params, searchParams]);
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
-  const [project, { data: contact }, { data: matches }] = await Promise.all([
+  const [project, { data: contact }, { data: matches }, actives] = await Promise.all([
     readProject(id),
     supabase.from("project_contacts").select("*").eq("project_id", id).maybeSingle(),
     supabase.from("project_matches").select("company_id, score").eq("project_id", id),
+    // L'entreprise de la liste peut ne pas signer cette lettre. La coque partage déjà la lecture des actives.
+    recherche.retour === "chantier" && autreEntrepriseDuLien(recherche) ? getEntreprisesActives() : [],
   ]);
   if (!project) notFound();
   const heading = displayHeading(project, { fallback: "Chantier" });
-  const back = { href: projectBack(id, depuis, retour), label: "Chantier" };
+  const back = { href: retourMessageCommun(id, recherche, actives), label: "Chantier" };
 
   if (!contact) {
     return (
@@ -78,7 +70,7 @@ export default async function ContactPage({
             icon={<MessagesSquare aria-hidden />}
             title="Aucun message commun pour ce chantier"
             action={
-              <ButtonLink href={`/chantiers/${id}`} variant="primary">
+              <ButtonLink href={recherche.retour === "chantier" ? back.href : `/chantiers/${id}`} variant="primary">
                 Ouvrir le chantier
               </ButtonLink>
             }

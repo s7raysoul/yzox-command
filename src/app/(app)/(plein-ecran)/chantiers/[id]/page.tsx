@@ -10,7 +10,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
-import { lienLettreOffre, lireNavigationFiche, retourDeFiche, type ParametresFiche } from "./navigation-fiche";
+import { lienLettreOffre, lienMessageCommun, lireNavigationFiche, retourDeFiche, type ParametresFiche } from "./navigation-fiche";
 import { jourMois, majuscule, manquesEnClair, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import {
   actionSuivante,
@@ -249,13 +249,10 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     ? { decision: decisionVue.decision, raison: decisionVue.reason, jusqua: decisionVue.snooze_until, permis: decisionVue.snooze_until_permit }
     : null;
 
-  // L'ancien écran du message commun revient ici (retour=chantier).
-  const { depuis } = navigation;
-  const suite = new URLSearchParams({ retour: "chantier", ...(depuis ? { depuis } : {}) }).toString();
   const message = fiche.message && fiche.message.status !== "ignore" ? fiche.message : null;
   const brouillonDe = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
   const lienOffre = (companyId: string) => lienLettreOffre(id, companyId, offre, navigation);
-  const lienMessage = `/projets/${id}/contact?${suite}`;
+  const lienMessage = lienMessageCommun(id, navigation);
   const lettreHref = ligne
     ? ligne.lettre?.sorte === "message_commun" || (!ligne.lettre && message)
       ? lienMessage
@@ -378,9 +375,13 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     }),
   );
   const sansDecision = ligne?.etape === "garde" && !envoiEnCours && !decisionVue && !envoye && !fiche.message;
-  // Lot 4 : une offre déposée (offre_deposer) range le chantier en « Devis » (sous-état offre_deposee) : la phrase le dit.
+  // En attente d'une décision, l'en-tête décrit le chantier sans lui attribuer le numéro ni le montant d'un ancien devis.
+  const attenteSansNumero = ligne?.etape === "devis" && (ligne.sousEtat === "offre_deposee" || ligne.sousEtat === "devis_note");
   const deposee = ligne?.sousEtat === "offre_deposee" ? fiche.brouillons.find((d) => d.kind === "offre" && d.depose_le && (!choix || d.company_id === choix.id)) : undefined;
-  const phraseDepot = deposee?.depose_le ? `Offre déposée le ${longDate(deposee.depose_le)}${deposee.depose_par ? ` ${texteFacon(deposee.depose_par)}` : ""}` : null;
+  const phraseAttente = deposee?.depose_le
+    ? `Offre déposée le ${longDate(deposee.depose_le)}${deposee.depose_par ? ` ${texteFacon(deposee.depose_par)}` : ""}`
+    : attenteSansNumero ? etatDevis({ ...ligne, devis: null }, jour).texte : null;
+  const montant = ligne && !attenteSansNumero && (ligne.etape === "devis" || ligne.etape === "signe") ? montantDeLaLigne(ligne) : null;
   // Pendant la réécriture (N4), la phrase ne dit pas ce qui manque à l'ancienne lettre ; un appel manqué dit son rappel (N3).
   const phraseLettre = enReecriture
     ? `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, la lettre se réécrit avec la nouvelle mise en forme`
@@ -417,7 +418,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
         {ligne ? (
-          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseDepot ?? pourquoiLa ?? phraseLettre ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseAttente ?? pourquoiLa ?? phraseLettre ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
         ) : (
           lu === undefined ? (
             <p className="mt-1.5 text-courant text-encre-2">L&apos;état de ce chantier n&apos;a pas pu être lu : rechargez la page dans un instant.</p>
@@ -432,9 +433,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         )}
         {/* Page d'un devis : son montant en haut (hors taxe, dit provisoire tant qu'un prix manque), comme sur la liste. */}
         {/* En Signé, le montant gagné (signe_ht, lettre ou offre gagnée comprise) ; en Devis, celui du devis : montantDeLaLigne. */}
-        {ligne && (ligne.etape === "devis" || ligne.etape === "signe") && montantDeLaLigne(ligne) && (
-          <p className="mt-1 text-[18px] font-bold text-encre">{montantDeLaLigne(ligne)}</p>
-        )}
+        {montant && <p className="mt-1 text-[18px] font-bold text-encre">{montant}</p>}
         {/* Pour qui la page agit, toujours dit : l'entreprise du lien ou de l'appareil, ou toutes (un ✓ vaut pour elle). */}
         {lu?.horsChoix && choisie ? (
           <p className="mt-1.5 text-second text-encre-2">{`Ce chantier ne concerne pas ${choisie} : il est montré pour toutes vos entreprises.`}</p>
@@ -924,8 +923,7 @@ function PourVosEntreprises({
             {fiche.devis
               .filter((q) => q.company_id === cid)
               .map((q) => (
-                // Le devis de la ligne dit ce que dit la base (« Il manque 1 prix ») ; un autre, seulement s'il est parti.
-                <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${(ligne?.quoteId === q.id && ligne ? etatDevis(ligne, jour).texte : STATUT_DEVIS(q, jour)).toLowerCase()}`}</p>
+                <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${etatDevisNumerote(q, ligne, jour).toLowerCase()}`}</p>
               ))}
             {d && etatEnvoi(d) ? (
               <div className="mt-2">
@@ -981,8 +979,14 @@ function PourVosEntreprises({
   );
 }
 
-// Hors de la ligne, on ne sait pas s'il manque des prix : « À finir », jamais « prêt ». Un mot par état (lot 5).
-const STATUT_DEVIS = (q: Parameters<typeof motDuDevisDeChantier>[0], jour: string) => motDuDevisDeChantier(q, jour);
+// La ligne précise les prix manquants ou la date seulement quand ce devis donne son état au chantier.
+// Une offre déposée ou un devis noté peut conserver l'identifiant d'un ancien devis perdu.
+function etatDevisNumerote(q: Fiche["devis"][number], ligne: LigneChantier | null, jour: string) {
+  if (ligne?.quoteId === q.id && ligne.devis?.statut && ligne.sousEtat === ligne.devis.statut) return etatDevis(ligne, jour).texte;
+  return STATUT_DEVIS(q, jour);
+}
+
+const STATUT_DEVIS = motDuDevisDeChantier;
 
 /** Les devis sur plans établis depuis ce chantier, et en faire un nouveau. */
 function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<string, string>; jour: string; projectId: string }) {

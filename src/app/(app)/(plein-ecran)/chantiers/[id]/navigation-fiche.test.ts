@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lienChantier } from "@/chantiers/chantiers";
 import { entrepriseAffichee } from "@/companies/choix";
-import { autreEntrepriseDuLien, lienLettreOffre, lireNavigationFiche, retourDeFiche, retourLettreOffre } from "./navigation-fiche";
+import { autreEntrepriseDuLien, lienLettreOffre, lienMessageCommun, lireNavigationFiche, retourDeFiche, retourLettreOffre, retourMessageCommun } from "./navigation-fiche";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -10,8 +10,12 @@ const actives = [{ id: A }, { id: B }];
 const lieu = { commune: "Genève", canton: "GE" };
 const pagination = { n: "50", a: "10", p: "501", pour: "garde", apres: "cle-suite", dn: "4" };
 
+function parametres(href: string) {
+  return Object.fromEntries(new URL(href, "https://erigo.test").searchParams);
+}
+
 function lireLien(href: string) {
-  return lireNavigationFiche(Object.fromEntries(new URL(href, "https://erigo.test").searchParams), actives);
+  return lireNavigationFiche(parametres(href), actives);
 }
 
 for (const [type, document] of [["appel_offres", "offre"], ["enquete", "lettre"]] as const) {
@@ -31,6 +35,47 @@ for (const [type, document] of [["appel_offres", "offre"], ["enquete", "lettre"]
     });
   });
 }
+
+for (const type of ["enquete", "appel_offres", null] as const) {
+  test(`Gardé → fiche → lettre commune → fiche → Gardé conserve ${type ?? "Tout"}, la note et A sur l'appareil de B`, () => {
+    const depart = lienChantier({ projectId: "p1", quoteId: null, entreprises: [A] }, "chantiers:garde", A, { type, note: 4 })!;
+    const aller = lienMessageCommun("p1", lireLien(depart));
+    const filtres = `${type ? `&type=${type}` : ""}&note=4&entreprise=${A}`;
+    assert.equal(aller, `/projets/p1/contact?retour=chantier&depuis=chantiers%3Agarde${filtres}`);
+    const retour = retourMessageCommun("p1", parametres(aller), actives);
+    assert.equal(retour, `/chantiers/p1?depuis=chantiers%3Agarde${filtres}`);
+    const retrouvee = lireLien(retour);
+    assert.equal(entrepriseAffichee(retrouvee.lien, B), A);
+    assert.equal(retourDeFiche(retrouvee, { etape: "contacte", horsRail: null }, lieu).href, `/chantiers?etape=garde${filtres}`);
+  });
+}
+
+test("lettre commune depuis une commune avec « Toutes » : ni le choix de l'appareil ni la pagination ne suivent", () => {
+  const recherche = { depuis: "chantiers:commune", type: "enquete", note: "3", entreprise: "toutes", ...pagination };
+  const aller = lienMessageCommun("p1", lireNavigationFiche(recherche, actives));
+  assert.equal(aller, "/projets/p1/contact?retour=chantier&depuis=chantiers%3Acommune&type=enquete&note=3&entreprise=toutes");
+  const retour = lireLien(retourMessageCommun("p1", parametres(aller), []));
+  assert.equal(entrepriseAffichee(retour.lien, B), null);
+  assert.equal(retourDeFiche(retour, null, lieu).href, "/chantiers?commune=Gen%C3%A8ve&canton=GE&type=enquete&note=3&entreprise=toutes");
+});
+
+test("lettre commune : les deux sens valident l'origine, le type, la note et l'entreprise active", () => {
+  const recherche = { depuis: "chantiers:garde&apres=cle", type: ["enquete", "appel_offres"], note: "5", entreprise: A, ...pagination };
+  assert.equal(lienMessageCommun("p1", lireNavigationFiche(recherche, [{ id: B }])), "/projets/p1/contact?retour=chantier");
+  assert.equal(retourMessageCommun("p1", { ...recherche, retour: "chantier" }, [{ id: B }]), "/chantiers/p1");
+  assert.equal(autreEntrepriseDuLien({ entreprise: A }), true);
+  for (const entreprise of [undefined, "inconnue", "toutes"]) assert.equal(autreEntrepriseDuLien({ entreprise }), false);
+});
+
+test("la lettre commune ouverte directement conserve les origines reconnues, sans reprendre de filtres ni de chemin libre", () => {
+  const filtres = { type: "enquete", note: "4", entreprise: A };
+  for (const depuis of ["accueil", "agenda", `architecte:${B}`]) {
+    assert.equal(retourMessageCommun("p1", { ...filtres, depuis }, actives), `/chantiers/p1?depuis=${encodeURIComponent(depuis)}`);
+  }
+  for (const retour of [undefined, "/lettres-et-offres", "//autre.test", ["chantier", "chantier"]]) {
+    assert.equal(retourMessageCommun("p1", { ...filtres, depuis: "chantiers:garde", retour }, actives), "/chantiers/p1");
+  }
+});
 
 test("« Toutes » reste explicite après une lettre d'entreprise, y compris depuis une commune", () => {
   const fiche = lireNavigationFiche({ depuis: "chantiers:commune", type: "enquete", note: "3", entreprise: "toutes" }, actives);
