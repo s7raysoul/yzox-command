@@ -136,6 +136,18 @@ test("choix : après un choix, une liste quitte son lien ; ailleurs l'adresse re
   assert.equal(adresseApresChoix(adresse("/tri?reserve=1"), true), null);
 });
 
+test("choix : Chantiers garde le type, la note et la liste, sans la position d'une autre entreprise", () => {
+  const debut = "/chantiers?etape=nouveau&type=appel_offres&note=4";
+  const suite = "&n=100&a=50&p=500&apres=cle&pour=toutes&dn=4";
+  assert.equal(adresseApresChoix(adresse(debut + suite), true), debut);
+  assert.equal(adresseApresChoix(adresse(debut + suite), false), null);
+  assert.equal(adresseApresChoix(adresse(debut + suite + "&entreprise=toutes#liste"), false), debut + "#liste");
+  const autres = "/chantiers?liste=ecarte&type=enquete&note=3";
+  assert.equal(adresseApresChoix(adresse(autres + suite), true), autres);
+  const commune = "/chantiers?commune=Vevey&canton=VD&type=enquete";
+  assert.equal(adresseApresChoix(adresse(commune + suite), true), commune);
+});
+
 test("choix : sur la Carte, un changement de choix retire aussi « possibles » (tous), comme l'onglet de v3.4", () => {
   assert.equal(adresseApresChoix(adresse("/carte?tous=1"), true), "/carte");
   assert.equal(adresseApresChoix(adresse("/carte?type=ao&tous=1&periode=7"), true), "/carte?type=ao&periode=7");

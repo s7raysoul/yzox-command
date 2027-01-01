@@ -43,13 +43,17 @@ export const LISTES_A_LIEN: readonly string[] = ["/chantiers", "/carte"];
 
 /**
  * Adresse de la page après un choix, ou null quand elle ne change pas. Sur une liste à lien, ?entreprise= s'en va, même sans
- * changement de choix (la liste montrait le lien). Sur la Carte, un changement retire aussi ?tous= (« possibles »), comme
+ * changement de choix (la liste montrait le lien). Chantiers garde le type et la note mais repart de la première page.
+ * Sur la Carte, un changement retire aussi ?tous= (« possibles »), comme
  * l'onglet « Toutes les entreprises » de v3.4 : invisible en « Toutes », il s'appliquerait en silence à l'entreprise suivante.
  */
 export function adresseApresChoix(adresse: { pathname: string; search: string; hash: string }, change: boolean): string | null {
   if (!LISTES_A_LIEN.includes(adresse.pathname)) return null;
   const params = new URLSearchParams(adresse.search);
-  const retires = ["entreprise", ...(change && adresse.pathname === "/carte" ? ["tous"] : [])].filter((cle) => params.has(cle));
+  const aRetirer = ["entreprise"];
+  if (change && adresse.pathname === "/carte") aRetirer.push("tous");
+  if (adresse.pathname === "/chantiers" && (change || params.has("entreprise"))) aRetirer.push("n", "a", "p", "pour", "apres", "dn");
+  const retires = aRetirer.filter((cle) => params.has(cle));
   if (retires.length === 0) return null;
   for (const cle of retires) params.delete(cle);
   const search = params.toString();
