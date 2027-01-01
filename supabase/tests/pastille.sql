@@ -30,7 +30,7 @@ do $$
 declare
   f regprocedure := to_regprocedure('public.pastille(date, boolean)');
   modele regprocedure := to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)');
-  ecran regprocedure := to_regprocedure('public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz, text, text)');
+  ecran regprocedure := to_regprocedure('public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz, text, text, boolean)');
 begin
   assert f is not null, '1 : public.pastille absente (ou pas avec cette signature)';
   assert (select count(*) from pg_proc where proname = 'pastille' and pronamespace = 'public'::regnamespace) = 1,

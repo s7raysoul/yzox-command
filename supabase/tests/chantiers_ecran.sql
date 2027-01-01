@@ -21,7 +21,7 @@ set local client_min_messages = warning;
 -- 1. Droits et réglages.
 do $$
 declare
-  f regprocedure := to_regprocedure('public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz, text, text)');
+  f regprocedure := to_regprocedure('public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz, text, text, boolean)');
   modele regprocedure := to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)');
 begin
   assert f is not null, '1 : public.chantiers_ecran absente (ou pas avec cette signature)';

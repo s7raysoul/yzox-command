@@ -13,7 +13,7 @@ begin
   foreach f in array array[
     'public.chantiers_page_sur(public.ligne_du_rail[], uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)'::regprocedure,
     'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)'::regprocedure,
-    'public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz, text, text)'::regprocedure
+    'public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz, text, text, boolean)'::regprocedure
   ] loop
     select * into strict p from pg_proc where oid = f;
     assert (select count(*) from pg_proc x where x.pronamespace = p.pronamespace and x.proname = p.proname) = 1,
@@ -184,6 +184,12 @@ begin
     'Tout implicite ou explicite';
   assert (tout #>> '{etapes,devis,total}')::int = 3
     and jsonb_array_length(pg_temp.du_type(tout #> '{etapes,devis}', 'devis_plans')) = 1, 'Tout garde le devis sur plans sans avis';
+  e := public.chantiers_ecran(ids, p_limite => 0, p_devis_par_etat => true);
+  assert (e #>> '{nouveau,chiffres,etapes,devis}')::int = 3
+    and e #> '{etapes,devis}' @> '{"liste":"offres_deposees","total":0,"lignes":[],"suite":false,"suite_cle":null}',
+    'trois devis au tableau par état, aucune offre complémentaire';
+  assert public.chantiers_ecran('{}', p_devis_par_etat => true) #> '{etapes,devis}' = 'null'::jsonb,
+    'une étape vide reste nulle';
   cle := tout #>> '{nouveau,suite_cle}';
   assert split_part(convert_from(decode(translate(cle, '-_', '+/') || repeat('=', (4 - length(cle) % 4) % 4), 'base64'), 'UTF8'), '|', 2)
     = left(md5('nouveau|' || ids[1]::text || '||'), 12), 'empreinte de Tout inchangée';
@@ -298,6 +304,69 @@ begin
   end loop;
   perform pg_temp.refus('select public.chantiers_ecran(p_depart_note => ''5'')');
   perform pg_temp.refus('select public.chantiers_ecran(p_depart_note => ''3'', p_apres => 1)');
+  perform pg_temp.refus('select public.chantiers_ecran(p_devis_par_etat => null)');
+  foreach s in array array['appel_offres', 'enquete'] loop
+    perform pg_temp.refus(format('select public.chantiers_ecran(p_sorte => %L, p_devis_par_etat => true)', s));
+  end loop;
+end;
+$$;
+
+-- Sur trois appels d'offres de A, un dépôt avec un devis perdu (et un devis actif de B sur le même avis),
+-- un dépôt seul, et un dépôt sur l'avis qui porte déjà un devis actif de A. Seul le rail décide du sous-état.
+reset role;
+insert into public.offer_drafts (company_id, project_id, kind, status, content, depose_le, depose_par)
+select 'e7010000-0000-4000-8000-00000000000a', id, 'offre', 'brouillon', '{"cover_letter":"[Essai] Dépôt"}', now(), 'simap'
+from t_avis where sorte = 'appel_offres' and (i in (4, 5) or apres_nouveau = 5);
+insert into public.quotes (company_id, project_id, title, description, status, outcome, outcome_updated_at)
+select 'e7010000-0000-4000-8000-00000000000a', id, '[Essai] Devis perdu de A', '[Essai]', 'done', 'perdu', now()
+from t_avis where sorte = 'appel_offres' and i = 4;
+insert into public.quotes (company_id, project_id, title, description)
+select 'e7010000-0000-4000-8000-00000000000b', id, '[Essai] Devis actif de B', '[Essai]'
+from t_avis where sorte = 'appel_offres' and i = 4;
+set local role authenticated;
+
+do $$
+declare
+  ids constant uuid[] := '{e7010000-0000-4000-8000-00000000000a}';
+  dep timestamptz := (select depuis from t_contexte);
+  devis jsonb := public.chantiers_page(ids, 'devis', 10, p_depuis => dep);
+  classique jsonb := public.chantiers_ecran(ids, 1, 0, 4, null, 1, false, false, null, dep, null, null);
+  e jsonb := public.chantiers_ecran(ids, 1, p_note_min => 4, p_limite_etapes => 1, p_depuis => dep, p_devis_par_etat => true);
+  p jsonb := e #> '{etapes,devis}';
+  suite jsonb;
+  offres jsonb;
+begin
+  -- Extraire les deux offres de la page complète d'origine, avec leurs notes, entreprises, pertinence et devis.
+  select jsonb_agg(l order by o) into offres from jsonb_array_elements(devis -> 'lignes') with ordinality x(l, o)
+  where l ->> 'etape' = 'devis' and l ->> 'sous_etat' = 'offre_deposee';
+  assert (devis ->> 'total')::int = 5 and jsonb_array_length(offres) = 2
+    and devis #>> '{lignes,0,sous_etat}' <> 'offre_deposee' and devis #> '{lignes,0,brouillons}' @> '[{"sorte":"offre"}]',
+    'le devis actif de A reste en tête de la liste classique, sans double compte';
+  assert offres #>> '{0,quote_id}' is not null and offres #>> '{0,devis_statut}' = 'perdu'
+    and jsonb_array_length(offres #> '{0,devis}') = 2 and offres #> '{1,devis}' = '[]'::jsonb,
+    'pour A, ni le devis perdu ni le devis actif de B ne masquent le dépôt';
+  assert classique #> '{etapes,devis}' = public.chantiers_page(ids, 'devis', 1, p_chiffres => false, p_depuis => dep)
+    and classique #- '{etapes,devis}' = e #- '{etapes,devis}', 'seule la page Devis change, y compris avec un seuil';
+  assert (e #>> '{nouveau,chiffres,etapes,devis}')::int = 5 and e -> 'sans_filtre' = devis -> 'chiffres'
+    and not (devis -> 'chiffres' ? 'offres_deposees')
+    and not (devis #> '{chiffres,etapes}' ? 'offres_deposees')
+    and not exists (select 1 from jsonb_array_elements(offres) l where l -> 'listes' ? 'offres_deposees'),
+    'le compteur Devis garde les cinq chantiers, sans nouveau compteur ni changement des listes de chaque ligne';
+  assert p = public.chantiers_page(ids, 'offres_deposees', 1, p_chiffres => false, p_depuis => dep)
+    and p @> '{"liste":"offres_deposees","total":2,"suite":true}' and p ->> 'suite_cle' is not null,
+    'première offre avant la limite, clé de la liste complémentaire';
+  suite := public.chantiers_page(ids, 'offres_deposees', 1, p_depuis => dep, p_apres_cle => p ->> 'suite_cle');
+  assert suite @> '{"total":2,"suite":false}' and suite -> 'chiffres' = devis -> 'chiffres'
+    and (p -> 'lignes') || (suite -> 'lignes') = offres, 'les deux dépôts dans l’ordre, sans oubli ni doublon';
+  perform pg_temp.refus(format('select public.chantiers_page(%L, ''devis'', p_depuis => %L, p_apres_cle => %L)',
+    ids, dep, p ->> 'suite_cle'));
+  perform pg_temp.refus(format('select public.chantiers_page(%L, ''offres_deposees'', p_depuis => %L, p_apres_cle => %L)',
+    ids, dep, classique #>> '{etapes,devis,suite_cle}'));
+  e := public.chantiers_ecran(p_limite => 0, p_limite_etapes => 0, p_par_entreprise => true,
+    p_depuis => dep, p_devis_par_etat => true);
+  assert e -> 'par_entreprise' -> (ids[1]::text) = devis -> 'chiffres'
+    and (e #>> '{par_entreprise,e7010000-0000-4000-8000-00000000000b,etapes,devis}')::int = 1,
+    'le tableau par état conserve les compteurs de chaque entreprise, dont cinq chantiers pour A et un pour B en Devis';
 end;
 $$;
 
@@ -310,8 +379,10 @@ declare
 begin
   assert (e #>> '{nouveau,total}')::int = 0 and e -> 'par_entreprise' = '{}'::jsonb
     and (p ->> 'total')::int = 0 and p -> 'commune' @> '{"chantiers":0,"termines":0}', 'hors équipe, aucune ligne';
+  assert public.chantiers_ecran(p_devis_par_etat => true) #> '{etapes,devis}' = 'null'::jsonb
+    and public.chantiers_page(p_liste => 'offres_deposees') @> '{"total":0,"lignes":[]}', 'hors équipe, aucun dépôt';
 end;
 $$;
 reset role;
 rollback;
-select 'Types de chantiers, pages, notes, entreprises, communes et droits vérifiés. Essais annulés.' as resultat;
+select 'Types de chantiers, pages, offres déposées, notes, entreprises, communes et droits vérifiés. Essais annulés.' as resultat;

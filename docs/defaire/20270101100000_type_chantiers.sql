@@ -16,22 +16,27 @@ begin
     return;
   end if;
 
-  -- Enlever les quatre ajouts et contrôler le corps retrouvé contre celui de 20261119100000, avant tout retrait.
+  -- Enlever les ajouts et contrôler le corps retrouvé contre celui de 20261119100000, avant tout retrait.
   select replace(p.prosrc, E'\r\n', E'\n') into strict v_corps from pg_catalog.pg_proc p
   where p.oid = 'public.chantiers_page_sur(public.ligne_du_rail[], uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)'::regprocedure;
   v_corps := replace(v_corps, $ajout$  if p_sorte not in ('appel_offres', 'enquete') then
     raise exception 'chantiers_page : type de chantier inconnu « % »', p_sorte using errcode = '22023';
   end if;
 $ajout$, '');
+  v_corps := replace(v_corps, $ajout$ and p_liste <> 'offres_deposees'$ajout$, '');
   v_corps := replace(v_corps, $ajout$ || coalesce('|s:' || p_sorte, '')$ajout$, '');
   v_corps := replace(v_corps, ' and (p_sorte is null or p.kind = p_sorte)', '');
   v_corps := replace(v_corps, $ajout$(p_sorte is null or x.sorte = p_sorte)
       and $ajout$, '');
+  v_corps := replace(v_corps, $ajout$    'offres_deposees',
+$ajout$, '');
+  v_corps := replace(v_corps, $ajout$      when p_liste = 'offres_deposees' then r.etape = 'devis' and r.sous_etat = 'offre_deposee'
+$ajout$, '');
   if md5(v_corps) is distinct from 'f9dc460c4f6c6d3b7407a2d6c305f1d4' then
     raise exception 'Impossible de retrouver chantiers_page_sur de 20261119100000. Retour en arrière annulé.';
   end if;
 
-  drop function public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz, text, text);
+  drop function public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz, text, text, boolean);
   drop function public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text);
   drop function public.chantiers_page_sur(public.ligne_du_rail[], uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text);
 

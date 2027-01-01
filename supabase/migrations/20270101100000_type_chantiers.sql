@@ -1,6 +1,8 @@
 -- Chantiers par type (20270101100000). Sans p_sorte, « Tout » garde aussi les devis sur plans et les clés de suite
 -- existantes. Les deux filtres portent sur la sorte de la ligne, une fois l'étape et la note des entreprises choisies
 -- déterminées. Les décomptes de la coque restent ceux de l'appareil.
+-- Quand « Tout » affiche les devis par état, seule la liste complémentaire des offres déposées est paginée
+-- dans etapes.devis. Les nombres de l'étape restent ceux du rail entier.
 -- Un seul bloc pour remplacer les trois signatures ensemble, même en lecture directe du fichier. Aucun changement
 -- des données, du calcul du rail, des notes ou de la file commune.
 -- Essais dans supabase/tests/type_chantiers.sql. Inverse dans docs/defaire/20270101100000_type_chantiers.sql.
@@ -11,7 +13,7 @@ declare
 begin
   set local lock_timeout = '5s';
 
-  -- La page commune (20261119100000) dépasse 500 lignes. Quatre insertions dans son corps, seulement à la migration.
+  -- La page commune (20261119100000) dépasse 500 lignes. Insertions dans son corps seulement à la migration.
   -- Vérifier le résultat entier avant de toucher aux fonctions, y compris les parties qui doivent rester identiques.
   select replace(p.prosrc, E'\r\n', E'\n') into strict v_corps from pg_catalog.pg_proc p
   where p.oid = 'public.chantiers_page_sur(public.ligne_du_rail[], uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)'::regprocedure;
@@ -19,7 +21,7 @@ begin
   v_corps := replace(v_corps, '  if p_liste is not null and not', $ajout$  if p_sorte not in ('appel_offres', 'enquete') then
     raise exception 'chantiers_page : type de chantier inconnu « % »', p_sorte using errcode = '22023';
   end if;
-  if p_liste is not null and not$ajout$);
+  if p_liste is not null and p_liste <> 'offres_deposees' and not$ajout$);
   -- L'empreinte garde exactement ses octets d'avant pour « Tout ».
   v_corps := replace(v_corps, 'md5(coalesce(p_liste, '''')', $ajout$md5(coalesce(p_liste, '') || coalesce('|s:' || p_sorte, '')$ajout$);
   -- v_projets donne aussi le nombre d'avis de la commune et les « terminés » absents du rail.
@@ -27,8 +29,15 @@ begin
   -- Dans r, en amont des listes, des comptes et de la page, que le rail soit fourni ou calculé ici.
   v_corps := replace(v_corps, 'where (v_note_min is null or x.rang', $ajout$where (p_sorte is null or x.sorte = p_sorte)
       and (v_note_min is null or x.rang$ajout$);
-  if md5(v_corps) is distinct from '6db0b5ff3aa81ac211e369b3e2ec4054' then
-    raise exception 'chantiers_page_sur diffère de la version attendue après les quatre ajouts. Migration annulée.';
+  -- Liste dérivée, absente de v_cles (compteurs) et de r.listes. Comme « devis », sa suite sans chiffres
+  -- peut se limiter aux chantiers avancés. Le sous-état fait foi, même si la ligne porte aussi un devis perdu.
+  v_corps := replace(v_corps, 'v_avancees constant text[] := array[', $ajout$v_avancees constant text[] := array[
+    'offres_deposees',$ajout$);
+  v_corps := replace(v_corps, '      else p_liste = any (r.listes)',
+    $ajout$      when p_liste = 'offres_deposees' then r.etape = 'devis' and r.sous_etat = 'offre_deposee'
+      else p_liste = any (r.listes)$ajout$);
+  if md5(v_corps) is distinct from '78f605a8855554f3230a7970e35068cf' then
+    raise exception 'chantiers_page_sur diffère de la version attendue après les ajouts. Migration annulée.';
   end if;
 
   drop function public.chantiers_ecran(uuid[], integer, integer, integer, text, integer, boolean, boolean, uuid, timestamptz);
@@ -59,7 +68,8 @@ begin
   create function public.chantiers_ecran(p_companies uuid[] default null, p_limite integer default 50,
     p_apres integer default 0, p_note_min integer default null, p_apres_cle text default null, p_limite_etapes integer default 300,
     p_par_entreprise boolean default false, p_decomptes boolean default false, p_decomptes_entreprise uuid default null,
-    p_depuis timestamptz default null, p_sorte text default null, p_depart_note text default null)
+    p_depuis timestamptz default null, p_sorte text default null, p_depart_note text default null,
+    p_devis_par_etat boolean default false)
   returns jsonb language plpgsql stable security invoker
   set search_path = '' set plan_cache_mode = 'force_custom_plan'
   as $ecran$
@@ -77,6 +87,9 @@ declare
 begin
   if p_sorte not in ('appel_offres', 'enquete') then
     raise exception 'chantiers_ecran : type de chantier inconnu « % »', p_sorte using errcode = '22023';
+  end if;
+  if p_devis_par_etat is null or (p_devis_par_etat and p_sorte is not null) then
+    raise exception 'chantiers_ecran : devis_par_etat vrai ou faux, vrai seulement dans « Tout »' using errcode = '22023';
   end if;
   if p_depart_note is not null and (p_depart_note not in ('4', '3', '2', 'sans')
       or p_apres is distinct from 0 or p_apres_cle is not null) then
@@ -132,8 +145,9 @@ begin
       foreach v_l in array array['garde', 'contacte', 'devis', 'signe'] loop
         v_etapes := v_etapes || jsonb_build_object(v_l,
           case when coalesce((v_nouveau -> 'chiffres' -> 'etapes' ->> v_l)::integer, 0) > 0
-            then public.chantiers_page_sur(v_rail, p_companies, v_l, p_limite_etapes, 0, null, null, false, p_depuis,
-              p_sorte => p_sorte) end);
+            then public.chantiers_page_sur(v_rail, p_companies,
+              case when p_devis_par_etat and v_l = 'devis' then 'offres_deposees' else v_l end,
+              p_limite_etapes, 0, null, null, false, p_depuis, p_sorte => p_sorte) end);
       end loop;
     else
       v_par := v_par || jsonb_build_object(v_actives[v_n]::text,
