@@ -22,7 +22,7 @@ declare
 begin
   foreach f in array array[
     to_regprocedure('public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean, timestamptz)'),
-    to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)'),
+    to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)'),
     to_regprocedure('public.lettres_et_offres(uuid[])')] loop
     assert f is not null, 'une fonction de la migration manque';
     assert not has_function_privilege('anon', f, 'execute'), format('anon n''exécute pas %s', f);

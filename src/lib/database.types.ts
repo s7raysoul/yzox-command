@@ -2115,13 +2115,13 @@ isOneToOne: true
 { Args: { "p_depuis"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_ecran":
-{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_companies"?: (string)[],"p_decomptes"?: boolean,"p_decomptes_entreprise"?: string,"p_depuis"?: string,"p_limite"?: number,"p_limite_etapes"?: number,"p_note_min"?: number,"p_par_entreprise"?: boolean }; Returns: Json
+{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_companies"?: (string)[],"p_decomptes"?: boolean,"p_decomptes_entreprise"?: string,"p_depart_note"?: string,"p_depuis"?: string,"p_limite"?: number,"p_limite_etapes"?: number,"p_note_min"?: number,"p_par_entreprise"?: boolean,"p_sorte"?: string }; Returns: Json
                            },
 "chantiers_page":
-{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_canton"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_cles"?: (string)[],"p_commune"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
+{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_canton"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_cles"?: (string)[],"p_commune"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number,"p_sorte"?: string }; Returns: Json
                            },
 "chantiers_page_sur":
-{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_canton"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_cles"?: (string)[],"p_commune"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number,"p_rail": (Database["public"]['CompositeTypes']["ligne_du_rail"])[] }; Returns: Json
+{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_canton"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_cles"?: (string)[],"p_commune"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number,"p_rail": (Database["public"]['CompositeTypes']["ligne_du_rail"])[],"p_sorte"?: string }; Returns: Json
                            },
 "chantiers_rail":
 { Args: { "p_companies"?: (string)[] }; Returns: {

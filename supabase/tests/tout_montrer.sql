@@ -92,9 +92,9 @@ begin
     and has_table_privilege('service_role', 'public.nouveaux_par_entreprise', 'select')
     and not has_table_privilege('authenticated', 'public.nouveaux_par_entreprise', 'insert')
     and not has_table_privilege('anon', 'public.nouveaux_par_entreprise', 'select'), 'vue : lecture pour l''équipe et le serveur';
-  assert has_function_privilege('authenticated', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)', 'execute')
-    and has_function_privilege('service_role', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)', 'execute')
-    and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)', 'execute'), 'page : droits';
+  assert has_function_privilege('authenticated', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)', 'execute')
+    and has_function_privilege('service_role', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)', 'execute')
+    and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)', 'execute'), 'page : droits';
   assert has_function_privilege('service_role', 'public.chantiers_chiffres(uuid[], integer, timestamptz)', 'execute')
     and not has_function_privilege('anon', 'public.chantiers_chiffres(uuid[], integer, timestamptz)', 'execute'), 'nombres : droits';
   assert has_function_privilege('authenticated', 'public.chantiers_rail(uuid[])', 'execute')
@@ -122,7 +122,7 @@ begin
                         'public.tri_compter_sous_note(uuid, integer)'::regprocedure)), 'geste et compte : security definer, search_path vide';
   assert (select bool_and(proconfig @> array['search_path=""']) from pg_proc
           where oid in ('public.chantiers_rail(uuid[])'::regprocedure, 'public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean, timestamptz)'::regprocedure,
-            'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)'::regprocedure,
+            'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)'::regprocedure,
             'public.chantiers_chiffres(uuid[], integer, timestamptz)'::regprocedure, 'public.notes_des_chantiers(uuid[], uuid[])'::regprocedure,
             'public.debut_derniere_collecte()'::regprocedure, 'public.tri_ancien_garde_pour(uuid, uuid)'::regprocedure)), 'lectures : search_path vide';
   assert (select not prosecdef from pg_proc where oid = 'public.tri_decision_de(uuid, uuid)'::regprocedure), 'tri_decision_de : droits de l''appelant';

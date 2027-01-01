@@ -257,7 +257,7 @@ reset role;
 do $$
 begin
   assert not has_function_privilege('anon', 'public.recherche_generale(text, integer, uuid[])', 'execute'), 'anon : recherche';
-  assert not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)', 'execute'), 'anon : page';
+  assert not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)', 'execute'), 'anon : page';
   assert not has_function_privilege('anon', 'public.map_points(date, uuid[], text, text, integer, text)', 'execute'), 'anon : carte';
   assert not has_function_privilege('anon', 'public.commune_cle(text)', 'execute'), 'anon : commune_cle';
   assert has_function_privilege('authenticated', 'public.map_points(date, uuid[], text, text, integer, text)', 'execute'), 'équipe : carte';

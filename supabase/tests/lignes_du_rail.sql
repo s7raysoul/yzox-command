@@ -22,7 +22,7 @@ declare
 begin
   foreach f in array array['public.titre_court(text, text)', 'public.lots_en_clair(jsonb)', 'public.logements_du_texte(text)',
     'public.jour_limite(timestamptz)', 'public.rail_fin_suivie(text, timestamptz, date, date, timestamptz)',
-    'public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)'] loop
+    'public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)'] loop
     assert to_regprocedure(f) is not null, format('%s existe', f);
     assert not has_function_privilege('anon', f, 'execute'), format('anon ne doit pas exécuter %s', f);
     assert has_function_privilege('authenticated', f, 'execute'), format('authenticated exécute %s', f);

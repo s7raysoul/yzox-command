@@ -14,7 +14,7 @@ begin
   assert to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)') is null
     and to_regprocedure('public.chantiers_chiffres(uuid[], integer)') is null
     and to_regprocedure('public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean)') is null, 'anciennes signatures retirées';
-  assert has_function_privilege('authenticated', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)', 'execute')
+  assert has_function_privilege('authenticated', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text, text)', 'execute')
     and has_function_privilege('service_role', 'public.chantiers_chiffres(uuid[], integer, timestamptz)', 'execute')
     and not has_function_privilege('anon', 'public.chantiers_chiffres(uuid[], integer, timestamptz)', 'execute')
     and has_function_privilege('authenticated', 'public.collecte_du_matin()', 'execute')
