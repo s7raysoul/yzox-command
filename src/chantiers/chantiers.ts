@@ -170,13 +170,13 @@ export function lienSuiteEtape(
   selection: FiltresChantiers & { entreprise: string | null },
   cle: string | null | undefined,
   position: number | null,
-  deposees = false,
+  suivis = false,
 ): string | null {
   if (!cle) return null;
   const debut = lienListe({ etape, ...selection }, selection.entreprise);
   const suite = new URLSearchParams({ apres: cle });
   if (position) suite.set("p", String(position));
-  if (deposees && etape === "devis" && !selection.type) suite.set("deposees", "1");
+  if (suivis && etape === "devis" && !selection.type) suite.set("suivis", "1");
   return `${debut}&${suite}`;
 }
 
@@ -295,12 +295,12 @@ export function rangerChantiers(page: { lignes: readonly LigneChantier[] }) {
  * Les étapes dont le nombre (chiffres.etapes) diffère des lignes montrées, pour une lecture entière du rail (suite fausse) ;
  * vide si tout concorde. Une lecture coupée ne se juge pas (la page le dit à l'écran).
  */
-export function ecartsEtapes(page: { suite: boolean; lignes: readonly LigneChantier[]; chiffres: { etapes: Record<Etape, number> }; totalOffresDeposees?: number }): { etape: Etape; nombre: number; lignes: number }[] {
+export function ecartsEtapes(page: { suite: boolean; lignes: readonly LigneChantier[]; chiffres: { etapes: Record<Etape, number> }; totalSuivisDevis?: number }): { etape: Etape; nombre: number; lignes: number }[] {
   if (page.suite) return [];
   const rangement = rangerChantiers(page);
   return ETAPES.flatMap((e) => {
     const lignes = rangement.parEtape[e.code].length;
-    const nombre = e.code === "devis" ? page.totalOffresDeposees ?? page.chiffres.etapes.devis : page.chiffres.etapes[e.code];
+    const nombre = e.code === "devis" ? page.totalSuivisDevis ?? page.chiffres.etapes.devis : page.chiffres.etapes[e.code];
     return lignes === nombre ? [] : [{ etape: e.code, nombre, lignes }];
   });
 }
@@ -580,8 +580,8 @@ export function etatContacte(l: LigneChantier, aujourdhui: string): { parti: str
 /** Un devis : son état en clair (« Prêt à envoyer », « Il manque 1 prix », « Envoyé le 12 novembre », « Ouvert par le client »). */
 export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string; ton: Ton } {
   const d = l.devis;
-  // Le rail peut conserver un ancien devis abandonné sur un appel d'offres toujours en attente.
-  const statut = l.sousEtat === "offre_deposee" ? l.sousEtat : d?.statut ?? (l.sousEtat as string | null);
+  // Un devis abandonné peut rester joint à un dépôt ou à un devis déclaré depuis la lettre.
+  const statut = l.sousEtat === "offre_deposee" || l.sousEtat === "devis_note" ? l.sousEtat : d?.statut ?? l.sousEtat;
   const quand = quandCourt(jourZurich(l.entreLe), aujourdhui);
   switch (statut) {
     // Migration 20261117510000 : les plans se préparent avant la lecture (neutre), ou leur préparation a échoué (bloquant) ;
@@ -614,6 +614,8 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
       return { texte: `${l.sorte === "appel_offres" ? "Offre gagnée" : "Signé"}${quand ? ` ${quand}` : ""}`, ton: "pret" };
     case "perdu":
       return { texte: "Perdu", ton: "neutre" };
+    case "devis_note":
+      return { texte: "Devis signalé comme envoyé", ton: "neutre" };
     // Lot 4 : une offre d'appel d'offres déposée (offre_deposer) range le chantier en Devis : on attend la décision.
     case "offre_deposee":
       return { texte: `Offre déposée${quand ? ` ${quand}` : ""}, en attente de la décision`, ton: "neutre" };

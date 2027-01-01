@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sansAdressesMarquees } from "@/architects/ne-plus-contacter";
 import type { Database } from "@/lib/database.types";
 import { erreurDeLecture } from "@/lib/supabase/base-occupee";
-import { FAMILLES, LIGNES_MAX, rechercheValable, RECHERCHE_MAX, type ChoixEntreprises, type Famille, type ResultatRecherche } from "./lecture";
+import { FAMILLES, LIGNES_MAX, rangDeLaPage, rechercheValable, RECHERCHE_MAX, type ChoixEntreprises, type Famille, type ResultatRecherche } from "./lecture";
 import { chantierEcrit } from "@/quotes/chantier-ecrit";
 import { lireChiffres, lireLigne, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
 import type { TypeChantier } from "./type-chantier";
@@ -166,6 +166,7 @@ export type PageCommune = {
   suite: boolean;
   /** Clé de la place de la dernière ligne (suite_cle) : passée en apresCle, elle donne la page suivante ; null sans suite. */
   suiteCle: string | null;
+  premierRang?: number;
   chiffres: ChiffresDuJour | null;
 };
 
@@ -213,7 +214,7 @@ export async function lireCommune(
     ...(apresCle ? { p_apres_cle: apresCle } : {}),
   });
   if (error) throw erreurDeLecture("Lecture de la commune impossible", error, { cleRefusee: Boolean(apresCle) && error.code === "22023" });
-  const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown; commune?: unknown; chiffres?: unknown };
+  const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown; premier_rang?: unknown; commune?: unknown; chiffres?: unknown };
   const c = (page.commune ?? {}) as { chantiers?: unknown; termines?: unknown };
   if (
     typeof page.jour !== "string" ||
@@ -225,7 +226,7 @@ export async function lireCommune(
     throw new Error("Lecture de la commune impossible : réponse incomplète.");
   }
   if (apresCle) {
-    // Après une clé, la base ne dit pas la position : seulement qu'une page n'en dépasse pas la taille.
+    // Après une clé, ne pas déduire la taille à partir de l’ancienne position.
     if (page.lignes.length > parPage) throw new Error(`Lecture de la commune coupée : ${page.lignes.length} lignes reçues pour ${parPage} demandées.`);
   } else {
     const attendues = Math.max(0, Math.min(parPage, page.total - depart));
@@ -252,6 +253,7 @@ export async function lireCommune(
     apres: depart,
     lignes: ouvertes,
     suite: page.suite,
+    ...rangDeLaPage(page.premier_rang, page.total, page.lignes.length, page.suite),
     suiteCle: page.suite && typeof page.suite_cle === "string" ? page.suite_cle : null,
     chiffres: chiffres ? lireChiffres(page.chiffres) : null,
   };

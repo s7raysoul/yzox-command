@@ -132,7 +132,7 @@ export function suiteNouveau({ a, apres, n, lues, suiteCle }: { a: number; apres
 
 /** Le départ réel vient de la lecture, y compris pour les anciennes adresses qui commencent à une note (?dn=). */
 export function paginationListe(
-  page: Pick<PageChantiers, "total" | "apres" | "lignes" | "suite" | "suiteCle">,
+  page: Pick<PageChantiers, "total" | "apres" | "lignes" | "suite" | "suiteCle" | "premierRang">,
   { liste, entreprise, filtres, pour, n, apresCle, positionCle }: {
     liste: AutreListe | null;
     entreprise: string | null;
@@ -144,13 +144,13 @@ export function paginationListe(
   },
 ) {
   const lues = page.lignes.length;
-  const debut = apresCle ? placeApresCle(positionCle, lues, page.total, page.suite) : page.apres + 1;
+  const debut = apresCle ? placeApresCle(page.premierRang ?? positionCle, lues, page.total, page.suite) : page.apres + 1;
   const plage = lues > 0 && debut !== null && (apresCle || page.apres > 0) ? { de: debut, a: debut + lues - 1, total: page.total } : null;
   if (!page.suite) return { plage, suite: null };
 
   const suivante = suiteNouveau({ a: page.apres, apres: apresCle, n, lues, suiteCle: page.suiteCle ?? null });
   const repli = Boolean(suivante.apres) && suivante.apres !== apresCle;
-  const position = debut === null ? null : repli ? debut + lues : positionCle;
+  const position = debut === null ? null : repli ? debut + lues : apresCle ? debut : null;
   return {
     plage,
     suite: {

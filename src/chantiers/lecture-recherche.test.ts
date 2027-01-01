@@ -152,13 +152,14 @@ test("la liste d'une commune : la commune et le canton ensemble, le total, les a
 
 test("la commune garde le type pour la suite et distingue une ancienne clé d'une panne", async () => {
   const { client, appels } = fauxClient([
-    { data: { jour: "2027-01-01", total: 51, suite: false, lignes: [ligne(P2, "garde")], commune: { chantiers: 51, termines: 0 } }, error: null },
+    { data: { jour: "2027-01-01", total: 51, premier_rang: 51, suite: false, lignes: [ligne(P2, "garde")], commune: { chantiers: 51, termines: 0 } }, error: null },
     { data: null, error: { message: "clé d'une autre liste", code: "22023" } },
     { data: null, error: { message: "base occupée", code: "YZ503" } },
   ]);
   const options = { entreprises: [E1], type: "enquete", commune: "Cressier", canton: "NE", limite: 50, apresCle: "k1" } as const;
   const page = await lireCommune(client, options);
   assert.equal(page.total, 51);
+  assert.equal(page.premierRang, 51);
   assert.equal(page.lignes.length, 1);
   assert.equal(appels.length, 1);
   assert.equal(appels[0].args.p_sorte, "enquete");

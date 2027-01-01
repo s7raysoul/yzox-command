@@ -207,7 +207,7 @@ Branche `type-chantiers`, préparée à partir de `1483e6f9`. **Aucune mise en l
 
 Dans Chantiers, « Tout » garde la liste actuelle, y compris les devis sur plans. Les deux autres choix retiennent exactement les lignes de sorte `appel_offres` ou `enquete`. Un avis suivi reste dans son étape, même si une lettre ou un devis lui est rattaché. Le type est appliqué avant les comptes et la limite. La note reste un filtre de Nouveau. Les nombres de l’accueil et de l’icône gardent leur portée habituelle.
 
-Dans « Tout » à l’étape Devis, le tableau par état contient déjà les devis. Seules les offres déposées en attente ont une suite distincte, avec leur propre nombre. Une offre liée à un devis perdu reste accessible. Un devis actif garde sa priorité habituelle. Pour éviter d’écarter des avis masqués, les actions en bloc restent disponibles dans « Tout ».
+Dans « Tout » à l’étape Devis, le tableau par état contient déjà les devis. Les offres déposées et les devis signalés comme envoyés depuis une lettre complètent ce tableau. Ils ont leur propre total et une suite commune qui ne répète pas les devis du tableau. Une offre liée à un devis perdu reste accessible. Un devis actif garde sa priorité habituelle. Pour éviter d’écarter des avis masqués, les actions en bloc restent disponibles dans « Tout ».
 
 **Ordre de publication**
 
@@ -222,13 +222,14 @@ Dans « Tout » à l’étape Devis, le tableau par état contient déjà les de
 
 | Parcours | Avant | Avec le sélecteur |
 |---|---|---|
-| Entrée dans Chantiers, type ou note | 1 | 1 |
+| Entrée dans Chantiers ou changement de note | 1 | 1 |
+| Changement de type | Sans objet | 1 |
 | Ancien lien de départ à une note (`dn`) | 2 | 1 |
 | Changement d’entreprise depuis ce lien avec une position | 3 | 1 |
 | Autres listes | 1 à 5 | 1 |
 | Commune | 1 | 1 |
 
-Le dépliage local d’une étape ne relit pas la base. Au-delà des 300 premières lignes d’une étape, une seule lecture charge la suite. Une liste de nouveaux avis ou une autre liste avance par 50, puis continue par clé après 500. Les compteurs viennent de la même lecture que les lignes. La pastille du menu reste indépendante.
+Le dépliage local d’une étape ne relit pas la base. Au-delà des 300 premières lignes d’une étape, une seule lecture charge la suite. Une liste de nouveaux avis ou une autre liste avance par 50, puis continue par clé après 500. Les compteurs et le rang du premier avis après une clé viennent de la même lecture que les lignes. La pastille du menu reste indépendante.
 
 **Retour arrière**
 

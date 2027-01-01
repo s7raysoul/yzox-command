@@ -79,7 +79,7 @@ const CHIFFRES = {
 
 test("les autres listes demandent le type et la suite à la base dans une seule lecture", async () => {
   const { client, appels } = fauxClient({
-    data: { jour: "2027-01-01", chiffres: { ...CHIFFRES, hors_rail: { ...CHIFFRES.hors_rail, ecarte: 501 } }, total: 501, suite: false, lignes: [
+    data: { jour: "2027-01-01", chiffres: { ...CHIFFRES, hors_rail: { ...CHIFFRES.hors_rail, ecarte: 501 } }, total: 501, premier_rang: 501, suite: false, lignes: [
       { ...LIGNE, cle: "p:" + LIGNE.quote_id, project_id: LIGNE.quote_id, quote_id: null, sorte: "enquete", etape: null, hors_rail: "ecarte", listes: ["ecarte"] },
     ] },
     error: null,
@@ -90,7 +90,26 @@ test("les autres listes demandent le type et la suite à la base dans une seule 
   } }]);
   assert.equal(page.total, 501);
   assert.equal(page.chiffres.horsRail.ecarte, page.total);
+  assert.equal(page.premierRang, 501);
   assert.equal(page.lignes.length, 1);
+});
+
+test("la suite retient le rang actuel et le nombre de dépôts de toute la liste", async () => {
+  const options = { liste: "devis", type: "appel_offres", apresCle: "apres-300", limite: 1 } as const;
+  const data = {
+    jour: "2027-01-01", chiffres: CHIFFRES, total: 649, premier_rang: 300, offres_deposees: 17,
+    suite: true, suite_cle: "apres-301", lignes: [{ ...LIGNE, sorte: "appel_offres", project_id: LIGNE.quote_id }],
+  };
+  const { client, appels } = fauxClient({ data, error: null });
+  const suite = await lirePage(client, options);
+  assert.equal(suite.premierRang, 300, "un avis avant la clé vient de quitter la liste");
+  assert.equal(suite.offresDeposees, 17);
+  assert.equal(suite.apres, 0, "le rang ne remplace pas la clé du tri");
+  assert.equal(appels.length, 1);
+  for (const premier_rang of [-1, 0, 1.5, "300", 649, 650]) {
+    const invalide = fauxClient({ data: { ...data, premier_rang }, error: null });
+    await assert.rejects(lirePage(invalide.client, options), /rang de page/);
+  }
 });
 
 test("lirePage : une lecture donne les nombres et les lignes de la liste", async () => {

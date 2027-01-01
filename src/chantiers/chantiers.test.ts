@@ -162,6 +162,10 @@ test("contacté : ce qui est parti et quand, la relance ; devis : son état", ()
   // Lot 4 : une offre déposée attend la décision (jamais « Devis en cours »).
   assert.match(etatDevis({ ...devis("pret"), devis: null, sousEtat: "offre_deposee", entreLe: "2026-01-02T10:00:00Z" } as Parameters<typeof etatDevis>[0], JOUR).texte, /^Offre déposée le .+, en attente de la décision$/);
   assert.equal(etatDevis(devis("lu"), JOUR).texte, "Ouvert par le client");
+  const ancien = ligne({ etape: "devis", devis: { numero: "2026-002", statut: "perdu", ht: 100, ttc: null, prixManquants: 0 } });
+  assert.equal(etatDevis(ancien, JOUR).texte, "Perdu");
+  assert.equal(etatDevis({ ...ancien, sousEtat: "devis_note" }, JOUR).texte, "Devis signalé comme envoyé");
+  assert.match(etatDevis({ ...ancien, sousEtat: "offre_deposee" }, JOUR).texte, /^Offre déposée/);
   // Lot 8 : une offre gagnée, une lettre signée sans devis (sous_etat « gagne ») : jamais « Devis en cours » dans Signé.
   const gagne = (sorte: string) => ({ ...devis("pret"), etape: "signe", devis: null, sousEtat: "gagne", sorte, entreLe: "2026-01-02T10:00:00Z" }) as Parameters<typeof etatDevis>[0];
   assert.match(etatDevis(gagne("appel_offres"), JOUR).texte, /^Offre gagnée/);

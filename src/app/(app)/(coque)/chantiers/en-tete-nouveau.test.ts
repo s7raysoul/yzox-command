@@ -214,4 +214,7 @@ test("« Avis 501 à 550 sur 1 317 »", () => {
   const page = { total: 520, apres: 0, lignes: new Array<LigneChantier>(50), suite: false, suiteCle: null };
   assert.deepEqual(paginationListe(page, options).plage, { de: 471, a: 520, total: 520 });
   assert.equal(paginationListe({ ...page, suite: true }, options).plage, null);
+  const decalee = paginationListe({ ...page, total: 649, premierRang: 500, suite: true }, options);
+  assert.deepEqual(decalee.plage, { de: 500, a: 549, total: 649 });
+  assert.match(decalee.suite!.href, /[?&]p=500(&|$)/);
 });

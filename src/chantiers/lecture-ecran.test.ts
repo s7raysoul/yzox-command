@@ -156,13 +156,13 @@ test("le type, l'entreprise, la note et la suite sont dans le seul appel de l'é
   }]);
 });
 
-test("Tout avec tableau par état ne pagine que les offres déposées, sans modifier le total de l'étape", async () => {
+test("Tout avec tableau par état pagine les dépôts et les devis signalés, sans modifier le total de l'étape", async () => {
   const base = reponse({ limite: 0 });
   const nouveau = { ...base.nouveau, chiffres: { ...CHIFFRES, etapes: { ...CHIFFRES.etapes, devis: 602 } } };
   const lignes = Array.from({ length: 300 }, (_, i) => ({
     ...ligne(`p:avis-${i}`, "devis", "devis"), project_id: `avis-${i}`, quote_id: null, sous_etat: "offre_deposee",
   }));
-  const devis = { ...base.etapes.devis, liste: "offres_deposees", total: 301, suite: true, suite_cle: "apres-depots", lignes };
+  const devis = { ...base.etapes.devis, liste: "suivis_devis", total: 301, offres_deposees: 300, suite: true, suite_cle: "apres-depots", lignes };
   const data = { ...base, nouveau, etapes: { ...base.etapes, devis } };
   const appels: Appel[] = [];
   const c = { rpc: async (fn: string, args: Record<string, unknown>) => {
@@ -175,13 +175,19 @@ test("Tout avec tableau par état ne pagine que les offres déposées, sans modi
   assert.equal(appels[0].fn, "chantiers_ecran");
   assert.equal(appels[0].args.p_devis_par_etat, true);
   assert.equal(lue.chiffres.etapes.devis, 602);
-  assert.equal(lue.totalOffresDeposees, 301);
+  assert.equal(lue.totalSuivisDevis, 301);
+  assert.equal(lue.offresDeposees, 300);
   assert.equal(lue.suitesEtapes?.devis, "apres-depots");
   assert.equal(lue.lignes.filter((l) => l.etape === "devis").length, 300);
-  assert.throws(() => ecranDeLaReponse(base, options), /offres déposées incohérentes/);
-  const aucune = { ...devis, total: 0, lignes: [], suite: false, suite_cle: null };
+  assert.throws(() => ecranDeLaReponse(base, options), /suivis de devis incohérents/);
+  const suivi = { ...devis, lignes: [{ ...lignes[0], sous_etat: "devis_note" }, ...lignes.slice(1)] };
+  const mixte = ecranDeLaReponse({ ...data, etapes: { ...data.etapes, devis: suivi } }, options);
+  assert.equal(mixte.page.lignes.find((l) => l.etape === "devis")?.sousEtat, "devis_note");
+  const trop = { ...devis, offres_deposees: 302 };
+  assert.throws(() => ecranDeLaReponse({ ...data, etapes: { ...data.etapes, devis: trop } }, options), /nombre de dépôts/);
+  const aucune = { ...devis, total: 0, offres_deposees: 0, lignes: [], suite: false, suite_cle: null };
   const sansOffre = ecranDeLaReponse({ ...data, etapes: { ...data.etapes, devis: aucune } }, options);
-  assert.equal(sansOffre.page.totalOffresDeposees, 0);
+  assert.equal(sansOffre.page.totalSuivisDevis, 0);
   assert.equal(sansOffre.page.suitesEtapes?.devis, undefined);
 });
 

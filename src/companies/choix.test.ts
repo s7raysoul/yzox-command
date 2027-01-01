@@ -144,7 +144,7 @@ test("choix : Chantiers garde le type, la note et la liste, sans la position d'u
   assert.equal(adresseApresChoix(adresse(debut + suite + "&entreprise=toutes#liste"), false), debut + "#liste");
   const autres = "/chantiers?liste=ecarte&type=enquete&note=3";
   assert.equal(adresseApresChoix(adresse(autres + suite), true), autres);
-  assert.equal(adresseApresChoix(adresse("/chantiers?etape=devis&deposees=1" + suite), true), "/chantiers?etape=devis");
+  assert.equal(adresseApresChoix(adresse("/chantiers?etape=devis&suivis=1" + suite), true), "/chantiers?etape=devis");
   const commune = "/chantiers?commune=Vevey&canton=VD&type=enquete";
   assert.equal(adresseApresChoix(adresse(commune + suite), true), commune);
 });

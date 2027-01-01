@@ -49,7 +49,7 @@ import { aucunDuType, ChoixType, RetourTout } from "./choix-type";
 import { communeDemandee } from "@/chantiers/commune";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { phraseDesNombresDevis } from "@/quotes/etat-devis";
-import { AutresListesTelephone, ColonneNouveau, LienSuite, LignesAutres, LignesAvecSuivi, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
+import { AutresListesTelephone, ColonneNouveau, LienSuite, LignesAutres, LignesAvecSuivi, LignesSuivies, ListeDevis, ListeNouveau, ListeSuivisDevis, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
 import { cleDemandee, EnTeteNouveau, lienNouveau, noteDeDepart, NOUVEAU_MAX, paginationListe, PAR_PAGE, placeApresCle, positionValable, pourDe, textePlage } from "./en-tete-nouveau";
 import { pourLeJournal } from "@/lib/journal";
 import { texteDeLecture } from "@/lib/supabase/base-occupee";
@@ -63,8 +63,8 @@ type Recherche = {
   apres?: string | string[];
   /** Après une clé : la place du premier avis montré (« Avis 501 à 550 »), affichage seulement. */
   p?: string | string[];
-  /** Suite des offres déposées sous le tableau qui montre déjà tous les devis. */
-  deposees?: string | string[];
+  /** Suite des dépôts et des devis signalés en complément du tableau par état. */
+  suivis?: string | string[];
   /** Pour quelle liste vaut la position de l'adresse (pourDe). */
   pour?: string | string[];
   /** Où commencer Nouveau, dit par la note (« 443 notés 4 » touché) : 4, 3, 2 (en dessous) ou « sans ». */
@@ -164,7 +164,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // La base vérifie la clé pour l'étape, le type et les entreprises. Une clé prime sur la position chiffrée.
   const apresCle = cleDemandee(un(recherche.apres));
   const suiteEtape = !autre && etape !== "nouveau" && apresCle ? etape : null;
-  const suiteDeposees = suiteEtape === "devis" && !type && recherche.deposees === "1";
+  const suiteSuivis = suiteEtape === "devis" && !type && recherche.suivis === "1";
   const departLu = (surNouveau || autre) && !apresCle ? departDemande(un(recherche.a)) : 0;
   // Après une clé : la place du premier avis montré, portée par l'adresse (affichage seulement).
   const positionCle = apresCle ? departDemande(un(recherche.p)) || null : null;
@@ -222,7 +222,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const luBrut = await Promise.all([
     etapesLues
       ? etapesLues.nouveau
-      : lirePage(supabase, { entreprises: entreprisesLues, liste: suiteDeposees ? "offres_deposees" : autre ?? suiteEtape, type, limite: suiteEtape ? LIGNES_PAR_ETAPE : n, apres: departLu, apresCle }),
+      : lirePage(supabase, { entreprises: entreprisesLues, liste: suiteSuivis ? "suivis_devis" : autre ?? suiteEtape, type, limite: suiteEtape ? LIGNES_PAR_ETAPE : n, apres: departLu, apresCle }),
     sansFiltreLu,
   ])
     .then(([premiere, sansFiltre]) => ({ page: premiere, sansFiltre }))
@@ -250,7 +250,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   }
 
   const { jour, chiffres: c } = page;
-  const premierEtape = suiteEtape ? placeApresCle(positionCle, page.lignes.length, page.total, page.suite) : null;
+  const premierEtape = suiteEtape ? placeApresCle(page.premierRang ?? positionCle, page.lignes.length, page.total, page.suite) : null;
   const selection = { ...filtres, entreprise: lien, avisSousLaNote: (lu?.sansFiltre?.etapes.nouveau ?? 0) > c.etapes.nouveau };
   /**
    * Ce qui dépend de tout ce que la page lit (complete : Nouveau puis Gardé à Signé, ou la liste hors des étapes) : les offres
@@ -488,7 +488,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             entreprisesDesLettres={resteAutre?.entreprisesDesLettres ?? {}}
           />
         ) : suiteEtape && resteAutre ? (
-          <Carte titre={suiteDeposees ? "Offres déposées" : titreEtape(suiteEtape, page.lignes)} compteur={page.total} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+          <Carte titre={titreEtape(suiteEtape, page)} compteur={page.total} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
             <p className="flex flex-wrap items-center gap-x-3 px-[18px] text-courant text-encre-2">
               {page.lignes.length === 0
                 ? "Il ne reste plus de chantier après cette position."
@@ -504,7 +504,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
               envois={resteAutre.envois}
               entreprisesDesLettres={resteAutre.entreprisesDesLettres}
               tenir={false}
-              suiteEtape={page.suite ? lienSuiteEtape(suiteEtape, selection, page.suiteCle, premierEtape ? premierEtape + page.lignes.length : null, suiteDeposees) : null}
+              suiteEtape={page.suite ? lienSuiteEtape(suiteEtape, selection, page.suiteCle, premierEtape ? premierEtape + page.lignes.length : null, suiteSuivis) : null}
             />
           </Carte>
         ) : etape === "nouveau" || !resteLu ? (
@@ -538,8 +538,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
                       )}
                       {devisParEtat.erreur && <p className="rounded-carte bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{devisParEtat.erreur}</p>}
                       <TableauDevis jour={jour} devis={devisParEtat} />
-                      <ListeOffresDeposees jour={jour} offres={lignesDe(reste.page, "devis")} total={reste.page.totalOffresDeposees} />
-                      <SuiteDevis page={reste.page} selection={selection} />
+                      <SuivisDevis page={reste.page} selection={selection} />
                       {/* « Nouveau devis » : le bouton du menu de gauche, toujours visible à cette largeur. */}
                     </div>
                   ) : (
@@ -621,13 +620,21 @@ function lignesDe(page: PageChantiers, etape: Etape): LigneChantier[] {
 
 /** La suite du tableau par état ne répète jamais ses devis. Une colonne ordinaire continue sur toute son étape. */
 function suiteDeLaColonne(etape: Exclude<Etape, "nouveau">, page: PageChantiers, selection: Selection) {
-  return lienSuiteEtape(etape, selection, page.suitesEtapes?.[etape], LIGNES_PAR_ETAPE + 1, page.totalOffresDeposees !== undefined);
+  return lienSuiteEtape(etape, selection, page.suitesEtapes?.[etape], LIGNES_PAR_ETAPE + 1, page.totalSuivisDevis !== undefined);
 }
 
-/** Offres déposées en complément du tableau par état. */
-function SuiteDevis({ page, selection }: { page: PageChantiers; selection: Selection }) {
+/** Les suivis sans devis actif complètent le tableau par état sur les deux formats d’écran. */
+function SuivisDevis({ page, selection }: { page: PageChantiers; selection: Selection }) {
+  const lignes = lignesDe(page, "devis");
+  if (!lignes.length) return null;
   const href = suiteDeLaColonne("devis", page, selection);
-  return href && <LienCarte href={href} prefetch={false}>Voir la suite des offres déposées</LienCarte>;
+  const titre = titreEtape("devis", page);
+  return (
+    <>
+      <ListeSuivisDevis jour={page.jour} lignes={lignes} titre={titre} total={page.totalSuivisDevis ?? lignes.length} />
+      {href && <LienCarte href={href} prefetch={false}>{`Voir la suite des ${titre.toLowerCase()}`}</LienCarte>}
+    </>
+  );
 }
 
 /** Ce que l'étape vide propose de faire, sans reproche. */
@@ -652,7 +659,7 @@ function ActionVide({ etape, page, selection }: { etape: Etape; page: PageChanti
     );
   }
   if (etape === "signe" && c.etapes.devis > 0) {
-    const titre = type ? titreEtape("devis", lignesDe(page, "devis")) : TITRES.devis;
+    const titre = type ? titreEtape("devis", page) : TITRES.devis;
     return <BoutonLien variante="secondaire" href={vers("devis")} prefetch={false}>Voir les {titre.toLowerCase()}</BoutonLien>;
   }
   return null;
@@ -681,11 +688,14 @@ const TITRES: Record<Exclude<Etape, "nouveau">, string> = {
  * Le titre d'une étape ; en Devis, une offre déposée n'est pas un « devis en cours » (étape 4, D10) : « Offres déposées »
  * quand il n'y a qu'elles, « Devis et offres déposées » quand les deux se côtoient.
  */
-function titreEtape(etape: Exclude<Etape, "nouveau">, lignes: readonly LigneChantier[]): string {
+function titreEtape(etape: Exclude<Etape, "nouveau">, page: PageChantiers): string {
   if (etape !== "devis") return TITRES[etape];
-  const offres = lignes.filter((l) => l.sousEtat === "offre_deposee").length;
-  if (offres === 0) return TITRES.devis;
-  return offres === lignes.length ? "Offres déposées" : "Devis et offres déposées";
+  // Les nombres décrivent la liste entière, même si la page visible n’a que des dépôts ou que des devis.
+  const suivis = page.totalSuivisDevis !== undefined || page.liste === "suivis_devis";
+  const total = page.totalSuivisDevis ?? (suivis || page.liste === "devis" ? page.total : page.chiffres.etapes.devis);
+  const offres = page.offresDeposees ?? lignesDe(page, "devis").filter((l) => l.sousEtat === "offre_deposee").length;
+  if (offres === 0) return suivis ? "Devis signalés comme envoyés" : TITRES.devis;
+  return offres === total ? "Offres déposées" : "Devis et offres déposées";
 }
 
 /** La liste d'une étape, au téléphone et sur ordinateur moyen. */
@@ -720,11 +730,9 @@ function ListeEtape({
         <ListeDevis
           jour={jour}
           devis={devis}
-          offres={lignes}
-          totalOffres={page.totalOffresDeposees}
           nombres={phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devis))}
         />
-        <SuiteDevis page={page} selection={selection} />
+        <SuivisDevis page={page} selection={selection} />
         <Carte as="div" className="py-0!">
           <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>
         </Carte>
@@ -733,7 +741,7 @@ function ListeEtape({
   }
   if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} selection={selection} />;
   return (
-    <Carte titre={titreEtape(etape, lignes)} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+    <Carte titre={titreEtape(etape, page)} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {/* Une seule étape à l'écran, sans Nouveau : une ligne qu'on vient de décider s'y montre tout de suite. */}
       <LignesSuivies
         etape={etape}

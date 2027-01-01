@@ -82,7 +82,7 @@ export async function ListeCommune({
   const nombreTermines = (page?.nombreTermines ?? 0) + (page?.chiffres?.horsRail.clos ?? 0);
   const nombreHorsEtapes = (page?.total ?? 0) - nombreEnCours - nombreTermines;
   const montres = enCours.length + horsEtapes.length + termines.length;
-  const premier = page && apresCle ? placeApresCle(position ? position + 1 : null, montres, page.total, page.suite) : 1;
+  const premier = page && apresCle ? placeApresCle(page.premierRang ?? (position ? position + 1 : null), montres, page.total, page.suite) : 1;
   const bilan = page && (!type || page.total > 0) ? phraseCommune(page.total, nombreTermines) : null;
   const ligne = (l: LigneChantier) => (
     <LigneSuivi

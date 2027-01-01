@@ -23,8 +23,8 @@ function companies(entreprises: ChoixEntreprises) {
   return entreprises && entreprises.length > 0 ? [...entreprises] : undefined;
 }
 
-/** Les offres déposées complètent le tableau par état dans « Tout ». Elles restent comptées dans Devis. */
-type ListePage = Liste | "offres_deposees";
+/** En complément du tableau par état, les dépôts et les devis signalés depuis une lettre. */
+type ListePage = Liste | "suivis_devis";
 
 export type PageChantiers = {
   /** Jour de Zurich du calcul (AAAA-MM-JJ), lu par la base : c'est lui que l'écran affiche. */
@@ -47,8 +47,12 @@ export type PageChantiers = {
   suiteCle?: string | null;
   /** Chaque colonne de Gardé à Signé a sa propre clé, indépendante de celle de Nouveau. */
   suitesEtapes?: Partial<Record<Exclude<Etape, "nouveau">, string>>;
-  /** L'étape Devis est rendue par état. Seules les offres déposées restent à paginer à côté du tableau. */
-  totalOffresDeposees?: number;
+  /** Début actuel de la page après une clé, calculé avant la limite. La première ligne a le rang 1. */
+  premierRang?: number;
+  /** Nombre d’offres déposées sur toute la liste Devis, y compris après la dernière ligne visible. */
+  offresDeposees?: number;
+  /** Dans Tout › Devis, seuls les suivis absents du tableau restent à paginer. */
+  totalSuivisDevis?: number;
 };
 
 /**
@@ -93,6 +97,25 @@ async function lirePageEtNombres(
   return pageDeLaReponse(data, { liste, parPage, depart, apresCle });
 }
 
+/** Une clé garde la place dans le tri. Le rang peut avoir changé depuis la page précédente. */
+export function rangDeLaPage(valeur: unknown, total: number, lues: number, suite: boolean): { premierRang?: number } {
+  if (valeur == null) return {};
+  if (typeof valeur !== "number" || !Number.isSafeInteger(valeur) || valeur < 1 || lues === 0 ||
+      valeur + lues - 1 > total || suite !== (valeur + lues - 1 < total)) {
+    throw new Error("Lecture des chantiers impossible : rang de page incohérent.");
+  }
+  return { premierRang: valeur };
+}
+
+/** Le titre d'une étape ou de sa suite décrit la liste entière, même après 300 chantiers. */
+export function depotsDeLaListe(valeur: unknown, total: number): { offresDeposees?: number } {
+  if (valeur == null) return {};
+  if (typeof valeur !== "number" || !Number.isSafeInteger(valeur) || valeur < 0 || valeur > total) {
+    throw new Error("Lecture des chantiers impossible : nombre de dépôts incohérent.");
+  }
+  return { offresDeposees: valeur };
+}
+
 /**
  * Une page lue dans une réponse de chantiers_page avec les nombres (celle de l'appel, ou la même réponse rendue dans celle
  * de l'accueil) : mêmes garde-fous partout (réponse incomplète, liste coupée).
@@ -101,7 +124,7 @@ export function pageDeLaReponse(
   data: unknown,
   { liste, parPage, depart, apresCle = null }: { liste: ListePage | null; parPage: number; depart: number; apresCle?: string | null },
 ): { page: PageChantiers; chiffresBruts: unknown } {
-  const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown };
+  const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown; premier_rang?: unknown; offres_deposees?: unknown };
   if (
     typeof page.jour !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(page.jour) ||
@@ -112,7 +135,7 @@ export function pageDeLaReponse(
     throw new Error("Lecture des chantiers impossible : réponse incomplète.");
   }
   if (apresCle) {
-    // Après une clé, la base ne dit pas la position : seulement qu'une page n'en dépasse pas la taille.
+    // Après une clé, ne pas déduire la taille à partir de l’ancienne position.
     if (page.lignes.length > parPage) throw new Error(`Lecture des chantiers coupée : ${page.lignes.length} lignes reçues pour ${parPage} demandées.`);
   } else {
     const attendues = Math.max(0, Math.min(parPage, page.total - depart));
@@ -130,6 +153,8 @@ export function pageDeLaReponse(
       lignes: lireLignes(page.lignes as LigneBrute[]),
       suite: page.suite,
       suiteCle: typeof page.suite_cle === "string" ? page.suite_cle : null,
+      ...rangDeLaPage(page.premier_rang, page.total, page.lignes.length, page.suite),
+      ...depotsDeLaListe(page.offres_deposees, page.total),
     },
     chiffresBruts: page.chiffres,
   };

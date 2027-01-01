@@ -72,8 +72,8 @@ export function proprietesSuivi(
     }
     case "devis":
     case "signe": {
-      // Une offre déposée ouvre son avis, même si le chantier porte aussi un devis abandonné.
-      if (l.sousEtat === "offre_deposee") return { ...commun, etat: etatDevis(l, jour) };
+      // Le suivi ouvre son avis, même si le chantier porte aussi un devis abandonné.
+      if (l.sousEtat === "offre_deposee" || l.sousEtat === "devis_note") return { ...commun, etat: etatDevis(l, jour) };
       // Signé par une lettre ou une offre, avec un devis perdu sur la ligne : montrée sans ce devis (sansDevisPerduEnSigne).
       const ld = sansDevisPerduEnSigne(l);
       // En Signé, le montant gagné de la ligne (signe_ht) ; sinon celui du devis (montantDeLaLigne : jamais les deux additionnés).
@@ -122,10 +122,10 @@ export function LignesDevis({ lignes, jour, noms }: { lignes: LigneDevis[]; jour
 
 /**
  * L'étape Devis (lot 5) : tous les devis, rangés par état, d'une seule lecture (lireLesDevisParEtat : listes et nombres
- * ensemble) ; À finir d'abord, puis À relancer, Envoyés, Signés et Perdus (seulement s'il y en a). Les offres déposées (appels d'offres, sans devis) viennent du
- * rail, à part. Un état sans devis dit ce qui viendra là, au lieu de disparaître. Chaque ligne ouvre le devis lui-même.
+ * ensemble). À finir d'abord, puis À relancer, Envoyés, Signés et Perdus (seulement s'il y en a).
+ * Les suivis sans devis actif viennent du rail à part. Chaque ligne du tableau ouvre le devis lui-même.
  */
-export function ListeDevis({ jour, devis, offres, totalOffres, nombres = null }: { jour: string; devis: DevisParEtat; offres: LigneChantier[]; totalOffres?: number; nombres?: string | null }) {
+export function ListeDevis({ jour, devis, nombres = null }: { jour: string; devis: DevisParEtat; nombres?: string | null }) {
   const { noms } = useDecisions();
   const VIDES = {
     a_finir: "Rien à finir : chaque devis est parti.",
@@ -153,20 +153,19 @@ export function ListeDevis({ jour, devis, offres, totalOffres, nombres = null }:
           </Carte>
         );
       })}
-      <ListeOffresDeposees jour={jour} offres={offres} total={totalOffres} />
     </>
   );
 }
 
-/** Les offres déposées (appels d'offres rendus, sans devis), venues du rail : à part des devis. */
-export function ListeOffresDeposees({ jour, offres, total = offres.length }: { jour: string; offres: LigneChantier[]; total?: number }) {
+/** Les dépôts et les devis signalés comme envoyés depuis une lettre ouvrent leur chantier. */
+export function ListeSuivisDevis({ jour, lignes, titre, total }: { jour: string; lignes: LigneChantier[]; titre: string; total: number }) {
   const { noms } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
   const filtres = useFiltresDuLien();
-  if (offres.length === 0) return null;
+  if (lignes.length === 0) return null;
   return (
-    <Carte titre="Offres déposées" compteur={total} className="xl:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
-      {offres.map((l) => (
+    <Carte titre={titre} compteur={total} className="xl:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+      {lignes.map((l) => (
         <LigneSuivi key={l.cle} {...proprietesSuivi(l, "devis", jour, noms(l.entreprises), "chantiers:devis", null, lienEntreprise, filtres)} />
       ))}
     </Carte>

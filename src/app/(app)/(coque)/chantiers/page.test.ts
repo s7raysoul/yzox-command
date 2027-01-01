@@ -40,6 +40,8 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   };
   let nbDeposees = 1;
   let nbDevis = 1;
+  let devisSignale = false;
+  let depotsSurLaListe = 301;
   let params = new URLSearchParams();
   let sousLaNote = false;
   remplacer("next/navigation", {
@@ -53,7 +55,9 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
     lirePage: async (_: unknown, options: { liste: string; limite: number; apresCle: string | null; entreprises: string[] | null }) => {
       appels.push(["liste", options]);
       if (erreur) throw erreur;
-      if (options.liste === "devis" || options.liste === "offres_deposees") return { ...page, lignes: [offre], total: 301 };
+      if (options.liste === "devis" || options.liste === "suivis_devis") {
+        return { ...page, liste: options.liste, lignes: [offre], total: 301, offresDeposees: depotsSurLaListe };
+      }
       if (options.liste === "fin_proche") {
         const debut = options.apresCle ? 500 : 0;
         const total = 501;
@@ -72,16 +76,20 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
       appels.push(["écran", options]);
       const avecOffres = options.type !== "enquete";
       etapes.devis = etapes.nouveau = chiffres.nouveauParNote[4] = Number(avecOffres);
-      if (options.devisParEtat) etapes.devis = nbDevis + nbDeposees;
+      const nbSuivis = nbDeposees + Number(devisSignale);
+      if (options.devisParEtat) etapes.devis = nbDevis + nbSuivis;
       const deposees = Array.from({ length: Math.min(nbDeposees, 300) }, (_, i) => ({
         ...offre, cle: `p:depot-${i}`, projectId: `depot-${i}`,
       }));
+      const suivis = devisSignale
+        ? [...deposees, { ...offre, cle: "p:suivi", projectId: "suivi", sorte: "enquete", sousEtat: "devis_note" }].slice(0, 300)
+        : deposees;
       const nouveau = { ...page, lignes: options.limite && avecOffres && !options.apresCle ? [avis] : [], total: etapes.nouveau };
       return {
         nouveau: Promise.resolve(nouveau),
         page: Promise.resolve(options.devisParEtat ? {
-          ...page, lignes: deposees, totalOffresDeposees: nbDeposees, suite: nbDeposees > 300,
-          suitesEtapes: nbDeposees > 300 ? { devis: "cle-offres" } : {},
+          ...page, lignes: suivis, totalSuivisDevis: nbSuivis, offresDeposees: nbDeposees, suite: nbSuivis > 300,
+          suitesEtapes: nbSuivis > 300 ? { devis: "cle-offres" } : {},
         } : { ...page, lignes: avecOffres ? [...nouveau.lignes, offre] : [] }),
         sansFiltre: Promise.resolve(sousLaNote ? { ...chiffres, etapes: { ...etapes, nouveau: 2 }, nouveauxDuMatin: 2 } : null),
       };
@@ -134,12 +142,27 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   nbDeposees = 301;
   const nombreuxDepots = await rendu({ etape: "devis", entreprise: E1, note: "4" });
   assert.match(nombreuxDepots.html, /Offres déposées<\/span>.*?301<\/span>/);
-  assert.ok(nombreuxDepots.html.includes(`href="/chantiers?etape=devis&note=4&entreprise=${E1}&apres=cle-offres&p=301&deposees=1"`));
-  const derniereOffre = await rendu({ etape: "devis", entreprise: E1, note: "4", apres: "cle-offres", p: "302", deposees: "1" });
-  assert.deepEqual(appels, [["liste", { entreprises: [E1], liste: "offres_deposees", type: null, limite: 300, apres: 0, apresCle: "cle-offres" }]]);
+  assert.ok(nombreuxDepots.html.includes(`href="/chantiers?etape=devis&note=4&entreprise=${E1}&apres=cle-offres&p=301&suivis=1"`));
+  const derniereOffre = await rendu({ etape: "devis", entreprise: E1, note: "4", apres: "cle-offres", p: "302", suivis: "1" });
+  assert.deepEqual(appels, [["liste", { entreprises: [E1], liste: "suivis_devis", type: null, limite: 300, apres: 0, apresCle: "cle-offres" }]]);
   assert.match(derniereOffre.html, /Avis 301 sur 301/, "la liste a rétréci depuis la clé");
   assert.doesNotMatch(derniereOffre.html, /Vos devis, rangés par état|chantiers\/devis\/|Voir la suite|Avis 302/);
   nbDeposees = 1;
+  // Un devis signalé depuis une lettre ne figure pas dans le tableau des devis de l’application.
+  devisSignale = true;
+  nbDeposees = 0;
+  for (nbDevis of [0, 1]) {
+    const suivi = await rendu({ etape: "devis", entreprise: E1, note: "3" });
+    assert.equal(suivi.html.match(/Devis signalé comme envoyé</g)?.length, 2, "visible dans les deux présentations");
+    assert.ok(suivi.html.includes(`href="/chantiers/suivi?depuis=chantiers:devis&note=3&entreprise=${E1}"`));
+    assert.doesNotMatch(suivi.html, /chantiers\/devis\/ancien|Offre déposée, en attente/);
+  }
+  nbDeposees = 300;
+  const suivisMixtes = await rendu({ etape: "devis", entreprise: E1 });
+  assert.match(suivisMixtes.html, /Devis et offres déposées<\/span>.*?301<\/span>/);
+  assert.match(suivisMixtes.html, /Voir la suite des devis et offres déposées/);
+  devisSignale = false;
+
   const devis = await rendu({ etape: "devis", type: "appel_offres", note: "4", entreprise: E1 });
   assert.deepEqual(devis.lectures, ["écran"]);
   assert.deepEqual(appels[0][1], { entreprises: [E1], limite: 0, type: "appel_offres", apres: 0, apresCle: null, departNote: null, noteMin: null, parEntreprise: false });
@@ -158,6 +181,10 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   assert.doesNotMatch(suiteDevis.html, /Devis en cours/);
   assert.match(suiteDevis.html, /Revenir au début/);
   assert.ok(suiteDevis.html.includes(`href="/chantiers?etape=devis&type=appel_offres&note=4&entreprise=${E1}"`));
+
+  depotsSurLaListe = 1;
+  const dernierDepot = await rendu({ etape: "devis", type: "appel_offres", entreprise: E1, apres: "cle-suite", p: "301" });
+  assert.match(dernierDepot.html, /Devis et offres déposées<\/span>.*?301<\/span>/, "le titre décrit toute la liste malgré un seul dépôt en dernière page");
 
   const tri = await rendu({ type: "appel_offres", note: "4", dn: "4" });
   assert.deepEqual(tri.lectures, ["cache", "écran", "entreprises"]);

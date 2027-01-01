@@ -142,6 +142,21 @@ test("la commune conserve les filtres jusqu'à la suite ; changer de type enlèv
   assert.doesNotMatch(choix, /apres=|[?&]p=|truncate|whitespace-nowrap|overflow-x/);
 });
 
+test("une commune reprend au bon rang après le départ d’un avis antérieur à la clé", async () => {
+  const { supabase, appels } = session({
+    jour: "2026-11-17", total: 5, premier_rang: 2, suite: true, suite_cle: "CLESUITE-456",
+    lignes: [ligne(3), ligne(4)], chiffres: chiffres(5),
+    commune: { commune: "Genève", canton: "GE", chantiers: 5, termines: 0 },
+  });
+  const html = renderToStaticMarkup(await ListeCommune({
+    supabase, commune: "Genève", canton: "GE", type: "enquete", idChoisi: E1, actives: ACTIVES,
+    lien: E1, limite: 2, apresCle: "CLESUITE-123", position: 2,
+  }));
+  assert.equal(appels.length, 1);
+  assert.match(html, /Avis 2 à 3 sur 5/);
+  assert.match(html, /apres=CLESUITE-456&amp;p=3"/);
+});
+
 test("une commune vide sous filtre ne dit pas qu'aucun chantier n'y est publié", async () => {
   const { supabase } = session({
     jour: "2026-11-17", total: 0, suite: false, lignes: [],

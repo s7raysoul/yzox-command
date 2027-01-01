@@ -4,6 +4,7 @@ import { pourLeJournal } from "@/lib/journal";
 import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { enDernier } from "@/lib/supabase/file-lectures";
 import {
+  depotsDeLaListe,
   FONCTION_ABSENTE,
   garderNombresParEntreprise,
   lancerChantiers,
@@ -44,7 +45,7 @@ export const LIGNES_PAR_ETAPE = 300;
 export type OptionsEcran = {
   entreprises?: ChoixEntreprises;
   type?: TypeChantier;
-  /** Dans Tout › Devis, le tableau par état lit déjà les devis. Seules les offres déposées le complètent. */
+  /** Dans Tout › Devis, le tableau par état lit déjà les devis. Les dépôts et les devis notés depuis une lettre le complètent. */
   devisParEtat?: boolean;
   /** Ancien lien « notés 4 » : la base trouve le départ sur le même ensemble que la page. */
   departNote?: 4 | 3 | 2 | "sans" | null;
@@ -121,7 +122,8 @@ function sansFiltreDeLaReponse(data: unknown, { noteMin = null }: OptionsEcran):
 function pageDeLEcran(data: unknown, nouveau: PageChantiers, devisParEtat = false): PageChantiers {
   const etapes = (champ(data, "etapes") ?? {}) as Record<string, unknown>;
   const suites: NonNullable<PageChantiers["suitesEtapes"]> = {};
-  let totalOffresDeposees = 0;
+  let totalSuivisDevis = 0;
+  let depots: Pick<PageChantiers, "offresDeposees"> = {};
   const suivantes: (ListeLue | null)[] = ETAPES_SUIVANTES.map((liste) => {
     const nombre = nouveau.chiffres.etapes[liste];
     const brute = etapes[liste];
@@ -130,11 +132,15 @@ function pageDeLEcran(data: unknown, nouveau: PageChantiers, devisParEtat = fals
       return null;
     }
     const page = listeDeLaReponse(brute, { liste, parPage: LIGNES_PAR_ETAPE, depart: 0 });
-    if (liste === "devis" && devisParEtat) {
-      if (champ(brute, "liste") !== "offres_deposees" || page.total > nombre || page.lignes.some((l) => l.sousEtat !== "offre_deposee")) {
-        throw new Error("Lecture des chantiers impossible : offres déposées incohérentes.");
+    if (liste === "devis") {
+      depots = depotsDeLaListe(champ(brute, "offres_deposees"), page.total);
+      if (devisParEtat) {
+        if (champ(brute, "liste") !== "suivis_devis" || page.total > nombre ||
+            page.lignes.some((l) => l.sousEtat !== "offre_deposee" && l.sousEtat !== "devis_note")) {
+          throw new Error("Lecture des chantiers impossible : suivis de devis incohérents.");
+        }
+        totalSuivisDevis = page.total;
       }
-      totalOffresDeposees = page.total;
     }
     if (page.suite) {
       const cle = champ(brute, "suite_cle");
@@ -148,7 +154,8 @@ function pageDeLEcran(data: unknown, nouveau: PageChantiers, devisParEtat = fals
   return {
     ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite,
     ...(suite ? { suitesEtapes: suites } : {}),
-    ...(devisParEtat ? { totalOffresDeposees } : {}),
+    ...depots,
+    ...(devisParEtat ? { totalSuivisDevis } : {}),
   };
 }
 
