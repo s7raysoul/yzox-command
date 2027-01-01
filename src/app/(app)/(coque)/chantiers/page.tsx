@@ -50,7 +50,7 @@ import { communeDemandee } from "@/chantiers/commune";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { phraseDesNombresDevis } from "@/quotes/etat-devis";
 import { AutresListesTelephone, ColonneNouveau, LienSuite, LignesAutres, LignesAvecSuivi, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
-import { cleDemandee, EnTeteNouveau, lienNouveau, noteDeDepart, NOUVEAU_MAX, paginationListe, PAR_PAGE, positionValable, pourDe, textePlage } from "./en-tete-nouveau";
+import { cleDemandee, EnTeteNouveau, lienNouveau, noteDeDepart, NOUVEAU_MAX, paginationListe, PAR_PAGE, placeApresCle, positionValable, pourDe, textePlage } from "./en-tete-nouveau";
 import { pourLeJournal } from "@/lib/journal";
 import { texteDeLecture } from "@/lib/supabase/base-occupee";
 
@@ -63,6 +63,8 @@ type Recherche = {
   apres?: string | string[];
   /** Après une clé : la place du premier avis montré (« Avis 501 à 550 »), affichage seulement. */
   p?: string | string[];
+  /** Suite des offres déposées sous le tableau qui montre déjà tous les devis. */
+  deposees?: string | string[];
   /** Pour quelle liste vaut la position de l'adresse (pourDe). */
   pour?: string | string[];
   /** Où commencer Nouveau, dit par la note (« 443 notés 4 » touché) : 4, 3, 2 (en dessous) ou « sans ». */
@@ -162,6 +164,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // La base vérifie la clé pour l'étape, le type et les entreprises. Une clé prime sur la position chiffrée.
   const apresCle = cleDemandee(un(recherche.apres));
   const suiteEtape = !autre && etape !== "nouveau" && apresCle ? etape : null;
+  const suiteDeposees = suiteEtape === "devis" && !type && recherche.deposees === "1";
   const departLu = (surNouveau || autre) && !apresCle ? departDemande(un(recherche.a)) : 0;
   // Après une clé : la place du premier avis montré, portée par l'adresse (affichage seulement).
   const positionCle = apresCle ? departDemande(un(recherche.p)) || null : null;
@@ -176,7 +179,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
 
   // Le tableau par état contient aussi les devis autonomes. Sous un type, seules les lignes de l'étape Devis font foi,
   // offres déposées comprises. Dans « Tout », la lecture des devis part toujours en parallèle et est attendue dans son bloc.
-  const devisPromesse = !type && !autre && !suiteEtape && etape === "devis" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);
+  const tableauParEtat = !type && !autre && !suiteEtape && etape === "devis";
+  const devisPromesse = tableauParEtat ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);
   devisPromesse.catch(() => undefined);
   // Sur Gardé, Contacté, Devis ou Signé, aucune ligne de Nouveau ne s'affiche (ni au téléphone, ni dans le tableau de
   // l'ordinateur large, qui montre Gardé à Signé) : seuls ses nombres servent (le sélecteur des étapes, les colonnes). La
@@ -196,6 +200,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
     : lancerEcranChantiers(supabase, {
         entreprises: entreprisesLues,
         limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0,
+        ...(tableauParEtat ? { devisParEtat: true } : {}),
         type,
         apres: departLu,
         apresCle,
@@ -217,7 +222,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const luBrut = await Promise.all([
     etapesLues
       ? etapesLues.nouveau
-      : lirePage(supabase, { entreprises: entreprisesLues, liste: autre ?? suiteEtape, type, limite: suiteEtape ? LIGNES_PAR_ETAPE : n, apres: departLu, apresCle }),
+      : lirePage(supabase, { entreprises: entreprisesLues, liste: suiteDeposees ? "offres_deposees" : autre ?? suiteEtape, type, limite: suiteEtape ? LIGNES_PAR_ETAPE : n, apres: departLu, apresCle }),
     sansFiltreLu,
   ])
     .then(([premiere, sansFiltre]) => ({ page: premiere, sansFiltre }))
@@ -245,6 +250,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   }
 
   const { jour, chiffres: c } = page;
+  const premierEtape = suiteEtape ? placeApresCle(positionCle, page.lignes.length, page.total, page.suite) : null;
   const selection = { ...filtres, entreprise: lien, avisSousLaNote: (lu?.sansFiltre?.etapes.nouveau ?? 0) > c.etapes.nouveau };
   /**
    * Ce qui dépend de tout ce que la page lit (complete : Nouveau puis Gardé à Signé, ou la liste hors des étapes) : les offres
@@ -482,11 +488,11 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             entreprisesDesLettres={resteAutre?.entreprisesDesLettres ?? {}}
           />
         ) : suiteEtape && resteAutre ? (
-          <Carte titre={titreEtape(suiteEtape, page.lignes)} compteur={page.total} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+          <Carte titre={suiteDeposees ? "Offres déposées" : titreEtape(suiteEtape, page.lignes)} compteur={page.total} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
             <p className="flex flex-wrap items-center gap-x-3 px-[18px] text-courant text-encre-2">
               {page.lignes.length === 0
                 ? "Il ne reste plus de chantier après cette position."
-                : positionCle && textePlage({ de: positionCle, a: positionCle + page.lignes.length - 1, total: page.total })}
+                : premierEtape && textePlage({ de: premierEtape, a: premierEtape + page.lignes.length - 1, total: page.total })}
               <Link href={adresseType(type)} prefetch={false} className="inline-flex min-h-12 items-center font-bold text-action-texte hover:underline">
                 Revenir au début
               </Link>
@@ -498,7 +504,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
               envois={resteAutre.envois}
               entreprisesDesLettres={resteAutre.entreprisesDesLettres}
               tenir={false}
-              suiteEtape={page.suite ? lienSuiteEtape(suiteEtape, selection, page.suiteCle, (positionCle ?? 1) + page.lignes.length) : null}
+              suiteEtape={page.suite ? lienSuiteEtape(suiteEtape, selection, page.suiteCle, premierEtape ? premierEtape + page.lignes.length : null, suiteDeposees) : null}
             />
           </Carte>
         ) : etape === "nouveau" || !resteLu ? (
@@ -525,13 +531,14 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
                   </div>
                   {/* Lot 5, maquette écran 5 : l'étape Devis ouvre, sur ordinateur large, le tableau des devis rangé par état (les
                       mêmes devis, mots et montants TVA comprise que la liste du téléphone) au lieu des colonnes des étapes. */}
-                  {etape === "devis" && devisParEtat && !devisParEtat.erreur && devisParEtat.nombres.a_finir + devisParEtat.nombres.a_relancer + devisParEtat.nombres.envoye + devisParEtat.nombres.signe + devisParEtat.nombres.perdu > 0 ? (
+                  {etape === "devis" && devisParEtat && (devisParEtat.erreur || tousLesDevis(devisParEtat) > 0) ? (
                     <div className="hidden flex-col gap-3.5 xl:flex">
                       {phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devisParEtat)) && (
                         <p className="text-second text-encre-2">{phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devisParEtat))}</p>
                       )}
+                      {devisParEtat.erreur && <p className="rounded-carte bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{devisParEtat.erreur}</p>}
                       <TableauDevis jour={jour} devis={devisParEtat} />
-                      <ListeOffresDeposees jour={jour} offres={lignesDe(reste.page, "devis").filter((l) => !l.devis && l.sousEtat === "offre_deposee")} />
+                      <ListeOffresDeposees jour={jour} offres={lignesDe(reste.page, "devis")} total={reste.page.totalOffresDeposees} />
                       <SuiteDevis page={reste.page} selection={selection} />
                       {/* « Nouveau devis » : le bouton du menu de gauche, toujours visible à cette largeur. */}
                     </div>
@@ -612,10 +619,15 @@ function lignesDe(page: PageChantiers, etape: Etape): LigneChantier[] {
   return rangerChantiers(page).parEtape[etape];
 }
 
-/** Le tableau indépendant des devis ne montre pas la suite des avis dont une offre a été déposée. */
+/** La suite du tableau par état ne répète jamais ses devis. Une colonne ordinaire continue sur toute son étape. */
+function suiteDeLaColonne(etape: Exclude<Etape, "nouveau">, page: PageChantiers, selection: Selection) {
+  return lienSuiteEtape(etape, selection, page.suitesEtapes?.[etape], LIGNES_PAR_ETAPE + 1, page.totalOffresDeposees !== undefined);
+}
+
+/** Offres déposées en complément du tableau par état. */
 function SuiteDevis({ page, selection }: { page: PageChantiers; selection: Selection }) {
-  const href = lienSuiteEtape("devis", selection, page.suitesEtapes?.devis, LIGNES_PAR_ETAPE + 1);
-  return href && <LienCarte href={href} prefetch={false}>Voir la suite des chantiers en devis</LienCarte>;
+  const href = suiteDeLaColonne("devis", page, selection);
+  return href && <LienCarte href={href} prefetch={false}>Voir la suite des offres déposées</LienCarte>;
 }
 
 /** Ce que l'étape vide propose de faire, sans reproche. */
@@ -671,7 +683,7 @@ const TITRES: Record<Exclude<Etape, "nouveau">, string> = {
  */
 function titreEtape(etape: Exclude<Etape, "nouveau">, lignes: readonly LigneChantier[]): string {
   if (etape !== "devis") return TITRES[etape];
-  const offres = lignes.filter((l) => !l.devis && l.sousEtat === "offre_deposee").length;
+  const offres = lignes.filter((l) => l.sousEtat === "offre_deposee").length;
   if (offres === 0) return TITRES.devis;
   return offres === lignes.length ? "Offres déposées" : "Devis et offres déposées";
 }
@@ -702,13 +714,14 @@ function ListeEtape({
     return <ListeNouveau jour={jour} lignes={lignes} total={c.etapes.nouveau} parNote={c.nouveauParNote} suite={suite} vide={<Vide etape={etape} page={page} selection={selection} />} />;
   }
   // Lot 5 : l'étape Devis est l'écran des devis, rangés par état (à finir, à relancer, envoyés), chacun ouvre son devis.
-  if (etape === "devis" && devis && (devis.erreur || devis.nombres.a_finir + devis.nombres.a_relancer + devis.nombres.envoye + devis.nombres.signe + devis.nombres.perdu > 0)) {
+  if (etape === "devis" && devis && (devis.erreur || tousLesDevis(devis) > 0)) {
     return (
       <>
         <ListeDevis
           jour={jour}
           devis={devis}
-          offres={lignes.filter((l) => !l.devis && l.sousEtat === "offre_deposee")}
+          offres={lignes}
+          totalOffres={page.totalOffresDeposees}
           nombres={phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devis))}
         />
         <SuiteDevis page={page} selection={selection} />
@@ -729,7 +742,7 @@ function ListeEtape({
         envois={envois}
         entreprisesDesLettres={entreprisesDesLettres}
         tenir={false}
-        suiteEtape={lienSuiteEtape(etape, selection, page.suitesEtapes?.[etape], LIGNES_PAR_ETAPE + 1)}
+        suiteEtape={suiteDeLaColonne(etape, page, selection)}
       />
     </Carte>
   );
@@ -770,7 +783,7 @@ function Tableau({ jour, page, selection, suite, choisie, envois, entreprisesDes
           etape={etape}
           jour={jour}
           lignes={lignesDe(page, etape)}
-          suiteEtape={lienSuiteEtape(etape, selection, page.suitesEtapes?.[etape], LIGNES_PAR_ETAPE + 1)}
+          suiteEtape={suiteDeLaColonne(etape, page, selection)}
           surTuile
           envois={envois}
           entreprisesDesLettres={entreprisesDesLettres}

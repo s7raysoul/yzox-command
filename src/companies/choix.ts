@@ -52,7 +52,7 @@ export function adresseApresChoix(adresse: { pathname: string; search: string; h
   const params = new URLSearchParams(adresse.search);
   const aRetirer = ["entreprise"];
   if (change && adresse.pathname === "/carte") aRetirer.push("tous");
-  if (adresse.pathname === "/chantiers" && (change || params.has("entreprise"))) aRetirer.push("n", "a", "p", "pour", "apres", "dn");
+  if (adresse.pathname === "/chantiers" && (change || params.has("entreprise"))) aRetirer.push("n", "a", "p", "pour", "apres", "dn", "deposees");
   const retires = aRetirer.filter((cle) => params.has(cle));
   if (retires.length === 0) return null;
   for (const cle of retires) params.delete(cle);

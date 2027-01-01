@@ -44,6 +44,8 @@ export const LIGNES_PAR_ETAPE = 300;
 export type OptionsEcran = {
   entreprises?: ChoixEntreprises;
   type?: TypeChantier;
+  /** Dans Tout › Devis, le tableau par état lit déjà les devis. Seules les offres déposées le complètent. */
+  devisParEtat?: boolean;
   /** Ancien lien « notés 4 » : la base trouve le départ sur le même ensemble que la page. */
   departNote?: 4 | 3 | 2 | "sans" | null;
   /** Lignes de Nouveau (0 : seulement les nombres, sur une autre étape). */
@@ -95,7 +97,7 @@ function reglages({ limite = 50, apres = 0, apresCle = null, departNote }: Optio
  */
 export function ecranDeLaReponse(data: unknown, options: OptionsEcran): EcranLu {
   const nouveau = nouveauDeLaReponse(data, options);
-  return { nouveau, page: pageDeLEcran(data, nouveau), sansFiltre: sansFiltreDeLaReponse(data, options), ...(demandeParEntreprise(options) ? { parEntreprise: champ(data, "par_entreprise") ?? null } : {}) };
+  return { nouveau, page: pageDeLEcran(data, nouveau, options.devisParEtat), sansFiltre: sansFiltreDeLaReponse(data, options), ...(demandeParEntreprise(options) ? { parEntreprise: champ(data, "par_entreprise") ?? null } : {}) };
 }
 
 function champ(data: unknown, cle: string): unknown {
@@ -116,9 +118,10 @@ function sansFiltreDeLaReponse(data: unknown, { noteMin = null }: OptionsEcran):
   return noteMin ? lireChiffres(champ(data, "sans_filtre")) : null;
 }
 
-function pageDeLEcran(data: unknown, nouveau: PageChantiers): PageChantiers {
+function pageDeLEcran(data: unknown, nouveau: PageChantiers, devisParEtat = false): PageChantiers {
   const etapes = (champ(data, "etapes") ?? {}) as Record<string, unknown>;
   const suites: NonNullable<PageChantiers["suitesEtapes"]> = {};
+  let totalOffresDeposees = 0;
   const suivantes: (ListeLue | null)[] = ETAPES_SUIVANTES.map((liste) => {
     const nombre = nouveau.chiffres.etapes[liste];
     const brute = etapes[liste];
@@ -127,6 +130,12 @@ function pageDeLEcran(data: unknown, nouveau: PageChantiers): PageChantiers {
       return null;
     }
     const page = listeDeLaReponse(brute, { liste, parPage: LIGNES_PAR_ETAPE, depart: 0 });
+    if (liste === "devis" && devisParEtat) {
+      if (champ(brute, "liste") !== "offres_deposees" || page.total > nombre || page.lignes.some((l) => l.sousEtat !== "offre_deposee")) {
+        throw new Error("Lecture des chantiers impossible : offres déposées incohérentes.");
+      }
+      totalOffresDeposees = page.total;
+    }
     if (page.suite) {
       const cle = champ(brute, "suite_cle");
       if (typeof cle !== "string" || !cle) throw new Error(`Lecture des chantiers impossible : suite de l'étape « ${liste} » manquante.`);
@@ -136,7 +145,11 @@ function pageDeLEcran(data: unknown, nouveau: PageChantiers): PageChantiers {
   });
   // La première lecture contient les clés de chaque colonne. La suite seule sera lue quand on la demandera.
   const suite = Object.keys(suites).length > 0;
-  return { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite, ...(suite ? { suitesEtapes: suites } : {}) };
+  return {
+    ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite,
+    ...(suite ? { suitesEtapes: suites } : {}),
+    ...(devisParEtat ? { totalOffresDeposees } : {}),
+  };
 }
 
 /**
@@ -165,6 +178,7 @@ async function appelerEcran(client: Client, options: OptionsEcran): Promise<unkn
     p_apres: depart,
     p_note_min: noteMin ?? undefined,
     ...(type ? { p_sorte: type } : {}),
+    ...(options.devisParEtat ? { p_devis_par_etat: true } : {}),
     ...(departNote ? { p_depart_note: String(departNote) } : {}),
     ...(apresCle ? { p_apres_cle: apresCle } : {}),
     p_limite_etapes: LIGNES_PAR_ETAPE,
@@ -207,7 +221,7 @@ export function lancerEcranChantiers(client: Client, options: OptionsEcran): Lec
   const brute = tenue(appelerEcran(client, options));
   // Les anciennes lectures ne savent ni filtrer par type ni trouver le départ par note en une fois.
   // Si la migration manque, signaler l'échec plutôt que montrer les chiffres ou les lignes de « Tout ».
-  const repliPossible = (erreur: unknown) => !options.type && !options.departNote && ecranAbsent(erreur);
+  const repliPossible = (erreur: unknown) => !options.type && !options.departNote && !options.devisParEtat && ecranAbsent(erreur);
   let avant: { chantiers: LecturesChantiers; sansFiltre: Promise<ChiffresDuJour | null> } | null = null;
   const secours = (erreur: unknown) => {
     if (!repliPossible(erreur)) return null;
@@ -231,7 +245,7 @@ export function lancerEcranChantiers(client: Client, options: OptionsEcran): Lec
     );
   return {
     nouveau: partie((l) => l.nouveau, (l) => l.chantiers.nouveau),
-    page: partie((l) => pageDeLEcran(l.data, l.nouveau), (l) => l.chantiers.page),
+    page: partie((l) => pageDeLEcran(l.data, l.nouveau, options.devisParEtat), (l) => l.chantiers.page),
     sansFiltre: partie((l) => sansFiltreDeLaReponse(l.data, options), (l) => l.sansFiltre),
     parEntreprise: brute.then(
       (d): ParEntrepriseLu => (demandeParEntreprise(options) ? { etat: "lu", valeur: champ(d, "par_entreprise") ?? null } : { etat: "a_lire" }),

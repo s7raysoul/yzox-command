@@ -156,6 +156,35 @@ test("le type, l'entreprise, la note et la suite sont dans le seul appel de l'é
   }]);
 });
 
+test("Tout avec tableau par état ne pagine que les offres déposées, sans modifier le total de l'étape", async () => {
+  const base = reponse({ limite: 0 });
+  const nouveau = { ...base.nouveau, chiffres: { ...CHIFFRES, etapes: { ...CHIFFRES.etapes, devis: 602 } } };
+  const lignes = Array.from({ length: 300 }, (_, i) => ({
+    ...ligne(`p:avis-${i}`, "devis", "devis"), project_id: `avis-${i}`, quote_id: null, sous_etat: "offre_deposee",
+  }));
+  const devis = { ...base.etapes.devis, liste: "offres_deposees", total: 301, suite: true, suite_cle: "apres-depots", lignes };
+  const data = { ...base, nouveau, etapes: { ...base.etapes, devis } };
+  const appels: Appel[] = [];
+  const c = { rpc: async (fn: string, args: Record<string, unknown>) => {
+    appels.push({ fn, args });
+    return { data, error: null };
+  } } as unknown as SupabaseClient<Database>;
+  const options = { limite: 0, devisParEtat: true };
+  const lue = await lancerEcranChantiers(c, options).page;
+  assert.equal(appels.length, 1);
+  assert.equal(appels[0].fn, "chantiers_ecran");
+  assert.equal(appels[0].args.p_devis_par_etat, true);
+  assert.equal(lue.chiffres.etapes.devis, 602);
+  assert.equal(lue.totalOffresDeposees, 301);
+  assert.equal(lue.suitesEtapes?.devis, "apres-depots");
+  assert.equal(lue.lignes.filter((l) => l.etape === "devis").length, 300);
+  assert.throws(() => ecranDeLaReponse(base, options), /offres déposées incohérentes/);
+  const aucune = { ...devis, total: 0, lignes: [], suite: false, suite_cle: null };
+  const sansOffre = ecranDeLaReponse({ ...data, etapes: { ...data.etapes, devis: aucune } }, options);
+  assert.equal(sansOffre.page.totalOffresDeposees, 0);
+  assert.equal(sansOffre.page.suitesEtapes?.devis, undefined);
+});
+
 test("le départ par note vient de la page filtrée, sans relire les compteurs", async () => {
   const { client: c, appels } = client("repond");
   const lu = lancerEcranChantiers(c, { type: "appel_offres", departNote: 4, limite: 120 });
@@ -185,7 +214,7 @@ test("les nombres par entreprise de chaque type et de Tout restent séparés, sa
 });
 
 test("une ancienne base ne doit jamais remplacer une liste filtrée par Tout", async () => {
-  for (const options of [{ type: "enquete" }, { type: "appel_offres" }, { departNote: 4 }] as const) {
+  for (const options of [{ type: "enquete" }, { type: "appel_offres" }, { departNote: 4 }, { devisParEtat: true }] as const) {
     const { client: c, appels } = client("absente");
     const lu = lancerEcranChantiers(c, { ...options, noteMin: 4, parEntreprise: true });
     await assert.rejects(lu.nouveau, { code: "PGRST202" });

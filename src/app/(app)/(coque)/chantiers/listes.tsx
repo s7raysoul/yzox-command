@@ -72,6 +72,8 @@ export function proprietesSuivi(
     }
     case "devis":
     case "signe": {
+      // Une offre déposée ouvre son avis, même si le chantier porte aussi un devis abandonné.
+      if (l.sousEtat === "offre_deposee") return { ...commun, etat: etatDevis(l, jour) };
       // Signé par une lettre ou une offre, avec un devis perdu sur la ligne : montrée sans ce devis (sansDevisPerduEnSigne).
       const ld = sansDevisPerduEnSigne(l);
       // En Signé, le montant gagné de la ligne (signe_ht) ; sinon celui du devis (montantDeLaLigne : jamais les deux additionnés).
@@ -123,7 +125,7 @@ export function LignesDevis({ lignes, jour, noms }: { lignes: LigneDevis[]; jour
  * ensemble) ; À finir d'abord, puis À relancer, Envoyés, Signés et Perdus (seulement s'il y en a). Les offres déposées (appels d'offres, sans devis) viennent du
  * rail, à part. Un état sans devis dit ce qui viendra là, au lieu de disparaître. Chaque ligne ouvre le devis lui-même.
  */
-export function ListeDevis({ jour, devis, offres, nombres = null }: { jour: string; devis: DevisParEtat; offres: LigneChantier[]; nombres?: string | null }) {
+export function ListeDevis({ jour, devis, offres, totalOffres, nombres = null }: { jour: string; devis: DevisParEtat; offres: LigneChantier[]; totalOffres?: number; nombres?: string | null }) {
   const { noms } = useDecisions();
   const VIDES = {
     a_finir: "Rien à finir : chaque devis est parti.",
@@ -151,19 +153,19 @@ export function ListeDevis({ jour, devis, offres, nombres = null }: { jour: stri
           </Carte>
         );
       })}
-      <ListeOffresDeposees jour={jour} offres={offres} />
+      <ListeOffresDeposees jour={jour} offres={offres} total={totalOffres} />
     </>
   );
 }
 
 /** Les offres déposées (appels d'offres rendus, sans devis), venues du rail : à part des devis. */
-export function ListeOffresDeposees({ jour, offres }: { jour: string; offres: LigneChantier[] }) {
+export function ListeOffresDeposees({ jour, offres, total = offres.length }: { jour: string; offres: LigneChantier[]; total?: number }) {
   const { noms } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
   const filtres = useFiltresDuLien();
   if (offres.length === 0) return null;
   return (
-    <Carte titre="Offres déposées" compteur={offres.length} className="xl:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+    <Carte titre="Offres déposées" compteur={total} className="xl:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {offres.map((l) => (
         <LigneSuivi key={l.cle} {...proprietesSuivi(l, "devis", jour, noms(l.entreprises), "chantiers:devis", null, lienEntreprise, filtres)} />
       ))}

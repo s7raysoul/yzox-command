@@ -23,12 +23,15 @@ function companies(entreprises: ChoixEntreprises) {
   return entreprises && entreprises.length > 0 ? [...entreprises] : undefined;
 }
 
+/** Les offres déposées complètent le tableau par état dans « Tout ». Elles restent comptées dans Devis. */
+type ListePage = Liste | "offres_deposees";
+
 export type PageChantiers = {
   /** Jour de Zurich du calcul (AAAA-MM-JJ), lu par la base : c'est lui que l'écran affiche. */
   jour: string;
   chiffres: ChiffresDuJour;
   /** La liste lue ; null : le rail (les cinq étapes, qui portent tous les à-faire). */
-  liste: Liste | null;
+  liste: ListePage | null;
   /** Lignes de la liste, toutes pages comprises. */
   total: number;
   /** Position de la première ligne de cette page (0 pour la première page). */
@@ -44,6 +47,8 @@ export type PageChantiers = {
   suiteCle?: string | null;
   /** Chaque colonne de Gardé à Signé a sa propre clé, indépendante de celle de Nouveau. */
   suitesEtapes?: Partial<Record<Exclude<Etape, "nouveau">, string>>;
+  /** L'étape Devis est rendue par état. Seules les offres déposées restent à paginer à côté du tableau. */
+  totalOffresDeposees?: number;
 };
 
 /**
@@ -58,7 +63,7 @@ export async function lirePage(client: Client, options: OptionsPage = {}): Promi
   return (await lirePageEtNombres(client, options)).page;
 }
 
-type OptionsPage = { entreprises?: ChoixEntreprises; liste?: Liste | null; type?: TypeChantier; limite?: number; apres?: number; apresCle?: string | null; noteMin?: number | null };
+type OptionsPage = { entreprises?: ChoixEntreprises; liste?: ListePage | null; type?: TypeChantier; limite?: number; apres?: number; apresCle?: string | null; noteMin?: number | null };
 
 /**
  * lirePage, avec les nombres du jour tels que la base les rend (`chiffres` de chantiers_page) : exactement ce que rend
@@ -94,7 +99,7 @@ async function lirePageEtNombres(
  */
 export function pageDeLaReponse(
   data: unknown,
-  { liste, parPage, depart, apresCle = null }: { liste: Liste | null; parPage: number; depart: number; apresCle?: string | null },
+  { liste, parPage, depart, apresCle = null }: { liste: ListePage | null; parPage: number; depart: number; apresCle?: string | null },
 ): { page: PageChantiers; chiffresBruts: unknown } {
   const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown };
   if (

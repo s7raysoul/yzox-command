@@ -169,11 +169,15 @@ export function lienSuiteEtape(
   etape: Exclude<Etape, "nouveau">,
   selection: FiltresChantiers & { entreprise: string | null },
   cle: string | null | undefined,
-  position: number,
+  position: number | null,
+  deposees = false,
 ): string | null {
   if (!cle) return null;
   const debut = lienListe({ etape, ...selection }, selection.entreprise);
-  return `${debut}&${new URLSearchParams({ apres: cle, p: String(position) })}`;
+  const suite = new URLSearchParams({ apres: cle });
+  if (position) suite.set("p", String(position));
+  if (deposees && etape === "devis" && !selection.type) suite.set("deposees", "1");
+  return `${debut}&${suite}`;
 }
 
 /**
@@ -291,12 +295,13 @@ export function rangerChantiers(page: { lignes: readonly LigneChantier[] }) {
  * Les étapes dont le nombre (chiffres.etapes) diffère des lignes montrées, pour une lecture entière du rail (suite fausse) ;
  * vide si tout concorde. Une lecture coupée ne se juge pas (la page le dit à l'écran).
  */
-export function ecartsEtapes(page: { suite: boolean; lignes: readonly LigneChantier[]; chiffres: { etapes: Record<Etape, number> } }): { etape: Etape; nombre: number; lignes: number }[] {
+export function ecartsEtapes(page: { suite: boolean; lignes: readonly LigneChantier[]; chiffres: { etapes: Record<Etape, number> }; totalOffresDeposees?: number }): { etape: Etape; nombre: number; lignes: number }[] {
   if (page.suite) return [];
   const rangement = rangerChantiers(page);
   return ETAPES.flatMap((e) => {
     const lignes = rangement.parEtape[e.code].length;
-    return lignes === page.chiffres.etapes[e.code] ? [] : [{ etape: e.code, nombre: page.chiffres.etapes[e.code], lignes }];
+    const nombre = e.code === "devis" ? page.totalOffresDeposees ?? page.chiffres.etapes.devis : page.chiffres.etapes[e.code];
+    return lignes === nombre ? [] : [{ etape: e.code, nombre, lignes }];
   });
 }
 
@@ -575,7 +580,8 @@ export function etatContacte(l: LigneChantier, aujourdhui: string): { parti: str
 /** Un devis : son état en clair (« Prêt à envoyer », « Il manque 1 prix », « Envoyé le 12 novembre », « Ouvert par le client »). */
 export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string; ton: Ton } {
   const d = l.devis;
-  const statut = d?.statut ?? (l.sousEtat as string | null);
+  // Le rail peut conserver un ancien devis abandonné sur un appel d'offres toujours en attente.
+  const statut = l.sousEtat === "offre_deposee" ? l.sousEtat : d?.statut ?? (l.sousEtat as string | null);
   const quand = quandCourt(jourZurich(l.entreLe), aujourdhui);
   switch (statut) {
     // Migration 20261117510000 : les plans se préparent avant la lecture (neutre), ou leur préparation a échoué (bloquant) ;
