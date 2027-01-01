@@ -390,7 +390,7 @@ export function RailChantiers({
 }
 
 /**
- * « Voir la suite » de Nouveau : l'adresse de la page suivante, calculée par le serveur (suiteNouveau : même départ sous
+ * « Voir la suite » de Nouveau et des autres listes : l'adresse de la page suivante, calculée par le serveur (suiteNouveau : même départ sous
  * 500 lignes, puis la clé de place de la dernière ligne lue). reste : avis après ceux montrés ; null quand la position n'est
  * pas un nombre (liste reprise après une clé).
  */
@@ -425,10 +425,26 @@ function useArriveeApresRepli(id: string) {
   }, [id, cle]);
 }
 
-/** « Voir la suite (50 de plus sur 1 267) » ; sans nombre connu, « Voir la suite (50 de plus) ». */
+/** Après une clé, il peut rester moins de 50 avis. On ne promet un nombre que si on le connaît. */
 function texteSuiteNouveau(reste: number | null, avecTotal: boolean) {
-  if (reste === null) return `Voir la suite (${PAQUET_NOUVEAU} de plus)`;
+  if (reste === null) return "Voir la suite";
   return reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus${avecTotal ? ` sur ${reste}` : ""})` : texteSuite(reste);
+}
+
+export function LienSuite({ suite, dans }: { suite: NonNullable<SuiteNouveau>; dans: "nouveau" | "colonne" | "autre" }) {
+  const versPlage = dans === "autre" && suite.repli;
+  return (
+    <LienCarte
+      href={versPlage ? `${suite.href}#autre-plage` : suite.href}
+      prefetch={false}
+      replace={dans !== "autre"}
+      scroll={Boolean(versPlage)}
+      onClick={dans === "nouveau" && suite.repli ? poserRepli : undefined}
+      className={dans === "colonne" ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}
+    >
+      {texteSuiteNouveau(suite.reste, dans !== "colonne")}
+    </LienCarte>
+  );
 }
 
 /**
@@ -461,11 +477,8 @@ export function ListeNouveau({
     // Au téléphone, la carte commence plus près de son titre : deux lignes de liste visibles sans défiler (390 × 844).
     <Carte id="liste-nouveau" titre="Nouveau" compteur={compte} className="max-lg:pt-1! scroll-mt-4">
       <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} groupes="note" parNote={parNote} depuis="chantiers:nouveau" rangee />
-      {suite && (
-        <LienCarte href={suite.href} replace scroll={false} onClick={suite.repli ? poserRepli : undefined}>
-          {texteSuiteNouveau(suite.reste, true)}
-        </LienCarte>
-      )}
+      {vues.length === 0 && total > 0 && <p className="px-[18px] py-2 text-courant text-encre-2">Il ne reste plus d’avis après cette position.</p>}
+      {suite && <LienSuite suite={suite} dans="nouveau" />}
     </Carte>
   );
 }
@@ -478,11 +491,7 @@ export function ColonneNouveau({ jour, lignes, suite }: { jour: string; lignes: 
   return (
     <>
       <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} surTuile groupes="note" depuis="chantiers:nouveau" />
-      {suite && (
-        <LienCarte href={suite.href} replace scroll={false} className="min-h-12 justify-start px-1.5 text-[15px]">
-          {texteSuiteNouveau(suite.reste, false)}
-        </LienCarte>
-      )}
+      {suite && <LienSuite suite={suite} dans="colonne" />}
     </>
   );
 }
@@ -581,7 +590,7 @@ export function AutresListesTelephone({
           onClick={() => setOuvert(true)}
           className={cn(
             "flex min-h-12 items-center gap-2 rounded-full px-4 text-left text-[15px] font-semibold text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte",
-            forme === "pastille" ? "max-w-[11rem]" : "w-full",
+            forme === "pastille" ? "max-w-[11rem] max-[360px]:px-2!" : "w-full",
           )}
         >
           {/* Pastille de la ligne du titre : « Autres listes » seulement (la liste ouverte est dite par le titre de sa carte). */}
@@ -590,7 +599,7 @@ export function AutresListesTelephone({
         </button>
       )}
       {forme !== "pastille" && manque && (
-        <Link href={manque.href} className="flex min-h-12 items-center gap-2 rounded-full bg-presse-fond px-4 text-[15px] font-bold text-presse">
+        <Link href={manque.href} prefetch={false} className="flex min-h-12 items-center gap-2 rounded-full bg-presse-fond px-4 text-[15px] font-bold text-presse">
           {`${manque.titre} : ${manque.nombre}`}
           <ChevronRight aria-hidden className="ml-auto size-5 shrink-0 stroke-2" />
         </Link>
@@ -598,7 +607,7 @@ export function AutresListesTelephone({
       <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} titre="Autres listes" intro="Ce qui n'est pas dans les cinq étapes : plus tard, mis de côté, écarté, fermé…">
         <div className="flex flex-col gap-1">
           {autres.map((l) => (
-            <OptionLien key={l.code} titre={`${l.titre} (${l.nombre})`} detail={l.detail} href={l.href} onClick={() => setOuvert(false)} aria-current={l.code === choisie ? "page" : undefined} />
+            <OptionLien key={l.code} titre={`${l.titre} (${l.nombre})`} detail={l.detail} href={l.href} prefetch={false} onClick={() => setOuvert(false)} aria-current={l.code === choisie ? "page" : undefined} />
           ))}
         </div>
       </Panneau>

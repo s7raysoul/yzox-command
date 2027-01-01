@@ -4,6 +4,8 @@ import { FileX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
+import { lienListe } from "@/chantiers/chantiers";
+import { lireTypeChantier, type FiltresChantiers } from "@/chantiers/type-chantier";
 import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
@@ -47,9 +49,9 @@ export function repartition(parNote: Record<string, number>) {
 }
 
 /** Ce que le panneau dit pour annuler, avant le geste. */
-export const TEXTE_ANNULER_ECART = "Vous pourrez annuler pendant 20 secondes, ou plus tard dans Autres listes › Écartés.";
+export const TEXTE_ANNULER_ECART = "Ce geste concerne les appels d’offres et les mises à l’enquête. Vous pourrez annuler pendant 20 secondes, ou plus tard dans Tout › Autres listes › Écartés.";
 
-export function EcarterSousNote({ choisie: choisieEnHaut, proposees = [] }: { choisie: EntrepriseDuGeste | null; proposees?: readonly EntrepriseProposee[] }) {
+export function EcarterSousNote({ choisie: choisieEnHaut, proposees = [], note }: { choisie: EntrepriseDuGeste | null; proposees?: readonly EntrepriseProposee[]; note: FiltresChantiers["note"] }) {
   // En « Toutes », l'entreprise touchée dans le panneau (oubliée à chaque ouverture).
   const [prise, setPrise] = useState<EntrepriseDuGeste | null>(null);
   const choisie = choisieEnHaut ?? prise;
@@ -143,6 +145,11 @@ export function EcarterSousNote({ choisie: choisieEnHaut, proposees = [] }: { ch
       duree: 20_000,
       partAuToucher: false,
       annuler: async () => {
+        // Le message de la coque peut rester après un changement de filtre sur la même page.
+        const types = new URLSearchParams(window.location.search).getAll("type");
+        if (types.length === 1 && lireTypeChantier(types[0])) {
+          return { error: "cet écart concerne les deux types d’avis. Revenez à « Tout » dans Écartés.", voir: lienEcartes(choisie.id, note) };
+        }
         const a = await annulerEcartSousNote(geste);
         router.refresh();
         return a.error ? { error: a.error } : undefined;
@@ -154,7 +161,7 @@ export function EcarterSousNote({ choisie: choisieEnHaut, proposees = [] }: { ch
   return (
     <>
       {/* Au téléphone, « Écarter… » tient à côté du filtre ; le nom entier est lu partout et visible sur plus grand écran. */}
-      <Bouton variante="discret" taille="compacte" icone={FileX} onClick={ouvrir} aria-label={`Écarter les avis ${texteSeuil(SEUIL_ANNONCE)}…`} className="px-1.5 sm:px-2 [&_svg]:size-[18px]">
+      <Bouton variante="discret" taille="compacte" icone={FileX} onClick={ouvrir} aria-label={`Écarter les avis ${texteSeuil(SEUIL_ANNONCE)}…`} className="px-1.5! sm:px-2! [&_svg]:size-[18px]">
         <span className="sm:hidden">Écarter…</span>
         <span className="hidden sm:inline">Écarter les avis {texteSeuil(SEUIL_ANNONCE)}…</span>
       </Bouton>
@@ -242,7 +249,7 @@ export function EcarterSousNote({ choisie: choisieEnHaut, proposees = [] }: { ch
                 {incertain && (
                   <>
                     {" "}
-                    <Link href={lienEcartes(choisie.id)} className="inline-flex min-h-12 items-center underline underline-offset-4">
+                    <Link href={lienEcartes(choisie.id, note)} prefetch={false} className="inline-flex min-h-12 items-center underline underline-offset-4">
                       Ouvrir Écartés
                     </Link>
                   </>
@@ -263,8 +270,8 @@ export function EcarterSousNote({ choisie: choisieEnHaut, proposees = [] }: { ch
 }
 
 /** Autres listes › Écartés, pour l'entreprise du geste. */
-export function lienEcartes(entreprise: string) {
-  return `/chantiers?liste=ecarte&entreprise=${entreprise}`;
+export function lienEcartes(entreprise: string, note: FiltresChantiers["note"] = null) {
+  return lienListe({ liste: "ecarte", note }, entreprise);
 }
 
 export type EcartAffiche = EcartEnBloc;

@@ -2,9 +2,11 @@ import { MapPinOff } from "lucide-react";
 import { listeNoms, titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { adresseCommune, adresseSuiteCommune, aLaCommune, DEPUIS_COMMUNE, motTermineLe, phraseCommune, plageCommune, rangerCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
 import { lireCommune } from "@/chantiers/lecture-recherche";
 import type { LigneChantier } from "@/chantiers/rail";
+import { parametresFiltres, type FiltresChantiers, type TypeChantier } from "@/chantiers/type-chantier";
 import { nomCourt } from "@/companies/nom-court";
 import type { requireUser } from "@/lib/auth";
 import { BoutonLien } from "@/kit/bouton";
@@ -14,6 +16,7 @@ import { LigneSuivi } from "@/kit/ligne-suivi";
 import { Repli } from "@/kit/repli";
 import { pourLeJournal } from "@/lib/journal";
 import { texteDeLecture } from "@/lib/supabase/base-occupee";
+import { aucunDuType, ChoixType, RetourTout } from "./choix-type";
 
 // La liste d'une commune (lot 7a), ouverte depuis Chercher, la recherche rapide ou la Carte : `/chantiers?commune=…&canton=…`.
 // Tous les chantiers de la commune et de son canton pour l'entreprise choisie, sur une étape ou hors des étapes (écartés,
@@ -30,10 +33,12 @@ export async function ListeCommune({
   idChoisi,
   actives,
   lien,
+  type = null,
+  note = null,
   apresCle = null,
   position = 0,
   limite = LIGNES_COMMUNE,
-}: {
+}: Partial<FiltresChantiers> & {
   supabase: Awaited<ReturnType<typeof requireUser>>["supabase"];
   /** Page suivante : reprendre après cette clé (suite_cle), et la place du premier avis montré (affichage seulement). */
   apresCle?: string | null;
@@ -48,23 +53,29 @@ export async function ListeCommune({
   lien: string | null;
 }) {
   const entreprises = idChoisi ? [idChoisi] : null;
+  const adresseType = (choix: TypeChantier) => adresseCommune(commune, canton, lien, { type: choix, note });
+  const toutes = new URLSearchParams(parametresFiltres({ type, note }));
+  if (lien) toutes.set("entreprise", lien);
+  const toutVoir = toutes.size > 0 ? `/chantiers?${toutes}` : "/chantiers";
   const nomEntreprise = idChoisi ? (actives.find((e) => e.id === idChoisi)?.name ?? null) : null;
   const courts = new Map(actives.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const noms = (ids: readonly string[]) => listeNoms(ids.flatMap((id) => (courts.has(id) ? [courts.get(id)!] : [])));
   // L'erreur gardée avec la lecture : « La base est occupée » si la file commune l'a refusée.
-  const { page, erreur } = await lireCommune(supabase, { entreprises, commune, canton, limite, apresCle }).then(
+  const { page, erreur } = await lireCommune(supabase, { entreprises, commune, canton, type, limite, apresCle }).then(
     (lue) => ({ page: lue, erreur: null as unknown }),
     (error: unknown) => {
       console.error("Chantiers : liste d'une commune", pourLeJournal(error));
       return { page: null, erreur: error };
     },
   );
-  const toutVoir = lien ? `/chantiers?entreprise=${encodeURIComponent(lien)}` : "/chantiers";
+  if (apresCle && (erreur as { cleRefusee?: boolean } | null)?.cleRefusee) redirect(adresseType(type));
   // Un seul mot pour ce qui est fermé sans décision : les fermés récents (« clos », moins de 7 jours) rejoignent les terminés,
   // date de fermeture sur la ligne ; « Hors des cinq étapes » ne garde que ce qui en est sorti par une décision ou un geste.
   const { enCours, horsEtapes, termines } = rangerCommune(page?.lignes ?? [], page?.termines ?? []);
   const fermesRecents = termines.length - (page?.termines.length ?? 0);
   const nombreTermines = (page?.nombreTermines ?? 0) + fermesRecents;
+  const montres = enCours.length + horsEtapes.length + termines.length;
+  const bilan = page && (!type || page.total > 0) ? phraseCommune(page.total, nombreTermines) : null;
   const ligne = (l: LigneChantier) => (
     <LigneSuivi
       key={l.cle}
@@ -86,10 +97,10 @@ export async function ListeCommune({
             <>
               {"Pour "}
               <b className="font-bold text-encre">{nomEntreprise}</b>
-              {page ? `. ${phraseCommune(page.total, nombreTermines)}` : "."}
+              {bilan ? `. ${bilan}` : "."}
             </>
-          ) : page ? (
-            `Toutes les entreprises. ${phraseCommune(page.total, nombreTermines)}`
+          ) : bilan ? (
+            `Toutes les entreprises. ${bilan}`
           ) : (
             "Toutes les entreprises."
           )}
@@ -97,25 +108,26 @@ export async function ListeCommune({
         {/* Une page suivante dit où l'on est, et ramène au début. */}
         {apresCle && page && (
           <p className="mt-1 text-second text-encre-2">
-            {`${plageCommune(position, page.lignes.length + page.termines.length, page.total)}. `}
-            <Link href={adresseCommune(commune, canton, lien)} className="font-bold text-action-texte underline">
+            {montres > 0 && `${plageCommune(position, montres, page.total)}. `}
+            <Link href={adresseType(type)} prefetch={false} className="inline-flex min-h-12 items-center font-bold text-action-texte underline">
               Revenir au début
             </Link>
           </p>
         )}
         {/* Revenir aux chantiers de toutes les communes (les cinq étapes) : le lien dit où il mène. */}
-        <BoutonLien href={toutVoir} variante="discret" taille="compacte" className="-ml-[18px]">
+        <BoutonLien href={toutVoir} prefetch={false} variante="discret" taille="compacte" className="-ml-[18px]">
           Toutes les communes
         </BoutonLien>
       </header>
 
+      <ChoixType type={type} href={adresseType} />
       {!page ? (
         <Carte>
           <EtatVide
             icone={MapPinOff}
             titre="Cette commune n'a pas pu être lue"
             action={
-              <BoutonLien href={adresseCommune(commune, canton, lien)} variante="secondaire">
+              <BoutonLien href={adresseType(type)} prefetch={false} variante="secondaire">
                 Réessayer
               </BoutonLien>
             }
@@ -123,12 +135,19 @@ export async function ListeCommune({
             {texteDeLecture(erreur, "Rien n'est perdu : vérifiez la connexion, puis réessayez.")}
           </EtatVide>
         </Carte>
-      ) : page.lignes.length === 0 && page.termines.length === 0 ? (
+      ) : montres === 0 ? (
         <Carte>
-          {/* La phrase du haut dit déjà qu'il n'y a aucun chantier : la carte dit seulement ce qui vient. */}
-          <EtatVide icone={MapPinOff} titre={`Rien ${aLaCommune(commune)} pour l'instant`}>
-            Les nouveaux avis de la commune arrivent avec la collecte de chaque matin.
-          </EtatVide>
+          {apresCle && page.total > 0 ? (
+            <EtatVide icone={MapPinOff} titre="Il ne reste plus de chantier après cette position." />
+          ) : (
+            <EtatVide
+              icone={MapPinOff}
+              titre={`${type ? aucunDuType(type) : "Rien"} ${aLaCommune(commune)} pour l’instant`}
+              action={type && <RetourTout href={adresseType(null)} />}
+            >
+              Les nouveaux avis de la commune arrivent avec la collecte de chaque matin.
+            </EtatVide>
+          )}
         </Carte>
       ) : (
         <>
@@ -161,7 +180,7 @@ export async function ListeCommune({
           {/* Plus d'avis qu'une page n'en lit : la suite de la même commune (jamais les listes par étape, où elle n'est plus filtrée). */}
           {page.suite && page.suiteCle && (
             <Carte>
-              <LienCarte href={adresseSuiteCommune(commune, canton, lien, page.suiteCle, position + page.lignes.length + page.termines.length)}>
+              <LienCarte href={adresseSuiteCommune(commune, canton, lien, page.suiteCle, position + montres, { type, note })} prefetch={false}>
                 Voir les suivants
               </LienCarte>
             </Carte>

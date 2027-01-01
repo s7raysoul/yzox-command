@@ -1,19 +1,32 @@
 import Link from "next/link";
 import { notes } from "@/chantiers/aujourdhui";
+import type { AutreListe } from "@/chantiers/chantiers";
+import type { PageChantiers } from "@/chantiers/lecture";
 import { NOTES, type ChiffresDuJour, type NoteCle } from "@/chantiers/rail";
+import { parametresFiltres, type FiltresChantiers, type TypeChantier } from "@/chantiers/type-chantier";
 import { cn } from "@/kit/cn";
 import { EcarterSousNote, type EntrepriseDuGeste, type EntrepriseProposee } from "./ecarter-sous-note";
 
-// En-tête de Nouveau (lot 13, « tout montrer, trié par note ») : le filtre que le patron choisit lui-même (« Tout » par
-// défaut, « 4 et 5 », « 3 et plus »), chacun avec le nombre d'avis qu'il montre, retenu dans l'adresse. Les places par note
-// (groupesParNote, ?dn=) restent lues par l'adresse : un ancien lien « notés 4 » mène toujours à sa place.
+// Nouveau : chaque filtre de note indique le nombre d'avis du type choisi qu'il montre. Les anciennes adresses
+// (?dn=) mènent toujours au premier avis de la note demandée.
 
-/** Avis lus d'abord dans Nouveau, puis à chaque « Voir la suite ». */
+/** Avis lus d'abord dans Nouveau et les autres listes, puis à chaque « Voir la suite ». */
 export const PAR_PAGE = 50;
 
-/** L'adresse de Nouveau avec son filtre, sa position et son nombre de lignes, l'entreprise du lien gardée. */
-export function lienNouveau(
+type PageDemandee = Partial<FiltresChantiers> & {
+  a?: number;
+  apres?: string | null;
+  n?: number;
+  pour?: string | null;
+  dn?: NoteDeDepart | null;
+  position?: number | null;
+};
+
+/** Une page de Nouveau ou d'une autre liste, avec les mêmes filtres et la même entreprise. */
+function lienPage(
+  liste: AutreListe | null,
   {
+    type,
     note,
     a = 0,
     apres = null,
@@ -21,11 +34,10 @@ export function lienNouveau(
     pour = null,
     dn = null,
     position = null,
-  }: { note: number | null; a?: number; apres?: string | null; n?: number; pour?: string | null; dn?: NoteDeDepart | null; position?: number | null },
+  }: PageDemandee,
   entreprise: string | null,
 ) {
-  const p = new URLSearchParams({ etape: "nouveau" });
-  if (note) p.set("note", String(note));
+  const p = new URLSearchParams({ ...(liste ? { liste } : { etape: "nouveau" }), ...parametresFiltres({ type, note }) });
   // Une clé de place (suite_cle) prime sur une position chiffrée : les deux ne vont pas ensemble. Une note de départ (dn) est
   // une place dite par la note : le serveur la change en position au moment de la lecture.
   if (apres) {
@@ -39,6 +51,10 @@ export function lienNouveau(
   if (pour && (apres || a > 0 || n > PAR_PAGE)) p.set("pour", pour);
   if (entreprise) p.set("entreprise", entreprise);
   return `/chantiers?${p.toString()}`;
+}
+
+export function lienNouveau(page: PageDemandee, entreprise: string | null) {
+  return lienPage(null, page, entreprise);
 }
 
 /** « Avis 501 à 550 sur 1 317 » ; un seul avis : « Avis 501 sur 1 317 ». */
@@ -65,11 +81,12 @@ export function departDepuisNote(par: Record<NoteCle, number>, dn: NoteDeDepart,
 }
 
 /**
- * Pour quelle liste vaut une position de Nouveau : l'entreprise montrée (ou toutes) et le filtre de note. Une clé de suite
- * d'une autre liste n'y a pas de sens (des avis ne s'afficheraient pas) : la page repart alors du début.
+ * Une position ne vaut que pour la liste affichée. Les anciennes clés de Nouveau dans « Tout » restent valables.
+ * Hors de Nouveau, la note reste dans l'adresse, sans effet sur la position.
  */
-export function pourDe(entreprise: string | null, noteMin: number | null): string {
-  return `${entreprise ?? "toutes"}~${noteMin ?? 0}`;
+export function pourDe(entreprise: string | null, noteMin: number | null, type: TypeChantier = null, liste: AutreListe | null = null): string {
+  const base = `${entreprise ?? "toutes"}~${liste ?? noteMin ?? 0}`;
+  return type ? `${base}~${type}` : base;
 }
 
 /** La position de l'adresse vaut-elle pour la liste montrée ? Sans position, toujours. */
@@ -106,6 +123,38 @@ export function suiteNouveau({ a, apres, n, lues, suiteCle }: { a: number; apres
   return { a: (apres ? 0 : a) + lues, apres: null, n: PAR_PAGE };
 }
 
+/** Le départ réel vient de la lecture, y compris pour les anciennes adresses qui commencent à une note (?dn=). */
+export function paginationListe(
+  page: Pick<PageChantiers, "total" | "apres" | "lignes" | "suite" | "suiteCle">,
+  { liste, entreprise, filtres, pour, n, apresCle, positionCle }: {
+    liste: AutreListe | null;
+    entreprise: string | null;
+    filtres: FiltresChantiers;
+    pour: string;
+    n: number;
+    apresCle: string | null;
+    positionCle: number | null;
+  },
+) {
+  const lues = page.lignes.length;
+  const debut = apresCle ? positionCle : page.apres + 1;
+  const plage = lues > 0 && debut !== null && (apresCle || page.apres > 0) ? { de: debut, a: debut + lues - 1, total: page.total } : null;
+  if (!page.suite) return { plage, suite: null };
+
+  const suivante = suiteNouveau({ a: page.apres, apres: apresCle, n, lues, suiteCle: page.suiteCle ?? null });
+  const repli = Boolean(suivante.apres) && suivante.apres !== apresCle;
+  const position = repli && debut !== null ? debut + lues : positionCle;
+  return {
+    plage,
+    suite: {
+      href: lienPage(liste, { ...filtres, pour, ...suivante, position }, entreprise),
+      // Après une clé, la liste peut avoir changé entre deux clics. La position n'est qu'un repère.
+      reste: apresCle ? null : Math.max(0, page.total - page.apres - lues),
+      repli,
+    },
+  };
+}
+
 /** Les groupes de l'en-tête, dans l'ordre de la liste : 5, 4, 3, puis tout ce qui est en dessous, puis les avis sans note. */
 export function groupesParNote(par: Record<NoteCle, number>, sansNote: number) {
   const dessous = par["2"] + par["1"] + par["0"];
@@ -137,13 +186,14 @@ export function cachesParFiltre(par: Record<NoteCle, number>, noteMin: number | 
 }
 
 const FILTRES: { note: 3 | 4 | null; texte: string }[] = [
-  { note: null, texte: "Tout" },
+  { note: null, texte: "Toutes les notes" },
   { note: 4, texte: "4 et 5" },
   { note: 3, texte: "3 et plus" },
 ];
 
 export function EnTeteNouveau({
   chiffres,
+  type,
   noteMin,
   depart,
   entreprise,
@@ -153,6 +203,7 @@ export function EnTeteNouveau({
   proposees = [],
 }: {
   chiffres: ChiffresDuJour;
+  type: TypeChantier;
   noteMin: 3 | 4 | null;
   depart: number;
   /** La liste reprend après une clé de place (« Voir la suite » au-delà de 500) : sa position n'est pas un nombre. */
@@ -166,46 +217,45 @@ export function EnTeteNouveau({
   proposees?: readonly EntrepriseProposee[];
 }) {
   const par = chiffres.nouveauParNote;
-  if (!par) return null;
+  if (!par && depart === 0 && !reprise) return null;
   return (
     <section aria-label="Nouveau par note" className="flex flex-col gap-1.5 px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none">
-      {/* Une seule façon de filtrer par note (contrôle d'ensemble, G3) : « Tout », « 4 et 5 », « 3 et plus », chacune avec le
-          nombre d'avis qu'elle montre (un avis sans note reste montré). L'ancienne rangée « 440 notés 5 › / 420 notés 4 › … »
-          faisait la même chose et prenait une rangée de plus au-dessus du premier chantier. La liste dit déjà ses groupes par
-          note (« 440 avis notés 5 »). */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <nav aria-label="Filtre de note" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-        {FILTRES.map((f) => {
-          const pris = f.note === noteMin;
-          const montres = Math.max(0, chiffres.etapes.nouveau - cachesParFiltre(par, f.note));
-          return (
-            <Link
-              key={f.texte}
-              href={lienNouveau({ note: f.note }, entreprise)}
-              aria-current={pris ? "page" : undefined}
-              aria-label={`${f.texte} : ${montres} avis`}
-              className={cn(
-                // Au téléphone, plus serrées : les trois filtres tiennent sur une ligne à 375 px.
-                "inline-flex min-h-12 items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold whitespace-nowrap sm:px-4",
-                pris ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte",
-              )}
-            >
-              {f.texte}
-              <span aria-hidden className={cn("font-bold tabular-nums", pris ? "text-fond" : "text-encre-2")}>
-                {montres}
-              </span>
-            </Link>
-          );
-        })}
-      </nav>
-      {/* Étape 2 : discret, à côté du filtre. En « Toutes », le panneau demande de choisir une entreprise. */}
-      {chiffres.etapes.nouveau > 0 && <EcarterSousNote key={choisie?.id ?? "toutes"} choisie={choisie} proposees={proposees} />}
-      </div>
+      {/* « Toutes les notes » se distingue de « Tout » en haut des étapes. Au téléphone, les nombres passent dessous. */}
+      {par && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <nav aria-label="Filtre de note" className="grid min-w-0 flex-1 basis-[224px] grid-cols-[1.6fr_0.8fr_1fr] gap-1 sm:flex sm:flex-none sm:flex-wrap sm:items-center sm:gap-2">
+            {FILTRES.map((f) => {
+              const pris = f.note === noteMin;
+              const montres = Math.max(0, chiffres.etapes.nouveau - cachesParFiltre(par, f.note));
+              return (
+                <Link
+                  key={f.texte}
+                  href={lienNouveau({ type, note: f.note }, entreprise)}
+                  prefetch={false}
+                  aria-current={pris ? "page" : undefined}
+                  aria-label={`${f.texte} : ${montres} avis`}
+                  className={cn(
+                    "inline-flex min-h-12 min-w-0 flex-col items-center justify-center rounded-full px-1 py-1 text-center text-second leading-tight font-semibold text-balance sm:flex-row sm:gap-1.5 sm:px-4 sm:text-[15px]",
+                    pris ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte",
+                  )}
+                >
+                  {f.texte}
+                  <span aria-hidden className={cn("font-bold tabular-nums", pris ? "text-fond" : "text-encre-2")}>
+                    {montres}
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+          {/* Le geste en bloc concerne les deux types d'avis. */}
+          {!type && chiffres.etapes.nouveau > 0 && <EcarterSousNote key={choisie?.id ?? "toutes"} choisie={choisie} proposees={proposees} note={noteMin} />}
+        </div>
+      )}
       {(depart > 0 || reprise) && (
         // id : l'écran s'y pose après un « Voir la suite » qui replie le début (useArriveeApresRepli) ; on lit d'abord où l'on est.
         <p id="nouveau-plage" className="flex scroll-mt-3 flex-wrap items-center gap-x-3 text-courant text-encre-2">
           <span>{plage ? <b className="font-bold text-encre">{textePlage(plage)}</b> : reprise ? "Début de la liste replié" : `La liste commence au ${depart + 1}e avis`}</span>
-          <Link href={lienNouveau({ note: noteMin }, entreprise)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline-offset-4 hover:underline">
+          <Link href={lienNouveau({ type, note: noteMin }, entreprise)} prefetch={false} className="inline-flex min-h-12 items-center font-bold text-action-texte underline-offset-4 hover:underline">
             Revenir au début
           </Link>
         </p>

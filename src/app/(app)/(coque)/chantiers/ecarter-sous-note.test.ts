@@ -20,9 +20,11 @@ test("Écartés : combien d'avis encore écartés par le geste, et « Annuler »
 });
 
 test("le panneau dit comment annuler avant le geste", async () => {
-  const { TEXTE_ANNULER_ECART } = await import("./ecarter-sous-note");
+  const { lienEcartes, TEXTE_ANNULER_ECART } = await import("./ecarter-sous-note");
   assert.match(TEXTE_ANNULER_ECART, /20 secondes/);
-  assert.match(TEXTE_ANNULER_ECART, /Autres listes › Écartés/);
+  assert.match(TEXTE_ANNULER_ECART, /les appels d’offres et les mises à l’enquête/);
+  assert.match(TEXTE_ANNULER_ECART, /Tout › Autres listes › Écartés/);
+  assert.equal(lienEcartes("e1", 4), "/chantiers?liste=ecarte&note=4&entreprise=e1");
 });
 
 // La promesse écrite (« Vous pourrez annuler pendant 20 secondes ») se tient : 20 s pleines, malgré la règle 5 du kit (un

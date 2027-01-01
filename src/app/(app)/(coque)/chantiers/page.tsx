@@ -17,9 +17,10 @@ import {
   VIDE_ETAPE,
   type AutreListe,
 } from "@/chantiers/chantiers";
-import { lireChiffresDuJour, lireJusqua, nombresParEntrepriseGardes, type NouveauDUneEntreprise, type PageChantiers } from "@/chantiers/lecture";
+import { lirePage, nombresParEntrepriseGardes, type NouveauDUneEntreprise, type PageChantiers } from "@/chantiers/lecture";
 import { lancerEcranChantiers, nouveauParEntrepriseDeLEcran } from "@/chantiers/lecture-ecran";
 import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
+import { lireNoteChantier, lireTypeChantier, type FiltresChantiers, type TypeChantier } from "@/chantiers/type-chantier";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -44,22 +45,21 @@ import { EcartsEnBloc } from "./ecarter-sous-note";
 import { NouveauParEntreprise } from "./par-entreprise";
 import { BarreCollee } from "./barre-collee";
 import { ListeCommune } from "./commune";
+import { aucunDuType, ChoixType, RetourTout } from "./choix-type";
 import { communeDemandee } from "@/chantiers/commune";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { phraseDesNombresDevis } from "@/quotes/etat-devis";
-import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
-import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
+import { AutresListesTelephone, ColonneNouveau, LienSuite, LignesAutres, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
+import { cleDemandee, EnTeteNouveau, lienNouveau, noteDeDepart, NOUVEAU_MAX, paginationListe, PAR_PAGE, positionValable, pourDe, textePlage } from "./en-tete-nouveau";
 import { pourLeJournal } from "@/lib/journal";
 import { texteDeLecture } from "@/lib/supabase/base-occupee";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
-/** Lignes lues d'abord dans une liste hors des étapes, puis à chaque « Voir la suite » (?n=). */
-const PAR_PAGE = 50;
-const N_MAX = 2500;
+type Selection = FiltresChantiers & { entreprise: string | null };
 
 type Recherche = {
-  /** Clé de place (suite_cle) après laquelle Nouveau reprend. */
+  /** Clé de place (suite_cle) après laquelle la liste reprend. */
   apres?: string | string[];
   /** Après une clé : la place du premier avis montré (« Avis 501 à 550 »), affichage seulement. */
   p?: string | string[];
@@ -70,6 +70,7 @@ type Recherche = {
   etape?: string | string[];
   liste?: string | string[];
   etat?: string | string[];
+  type?: string | string[];
   n?: string | string[];
   entreprise?: string | string[];
   /** Lot 13 : filtre de note choisi par le patron (« 4 » : 4 et 5 ; « 3 » : 3 et plus) ; absent : tout. */
@@ -81,24 +82,17 @@ type Recherche = {
   canton?: string | string[];
 };
 
-/** Le filtre de note de l'adresse : 4 ou 3, sinon tout (null). Par défaut, tout est montré. */
-function noteDemandee(valeur: string | undefined): 3 | 4 | null {
-  return valeur === "4" ? 4 : valeur === "3" ? 3 : null;
-}
-
-/** La position de départ de Nouveau dans l'adresse (0 par défaut). */
+/** La position de départ dans l'adresse (0 par défaut). */
 function departDemande(valeur: string | undefined) {
-  return /^\d{1,5}$/.test(valeur ?? "") ? Number(valeur) : 0;
+  return /^\d{1,9}$/.test(valeur ?? "") ? Number(valeur) : 0;
 }
-
-
 
 const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-/** Combien de lignes lire dans une liste hors des étapes : un multiple de 50, de 50 à 2 500. */
+/** Une seule lecture de 50 à 500 lignes. Au-delà, le lien reprend après la dernière ligne lue. */
 function nombreDemande(valeur: string | undefined) {
   const n = /^\d{1,4}$/.test(valeur ?? "") ? Number(valeur) : PAR_PAGE;
-  return Math.min(N_MAX, Math.max(PAR_PAGE, Math.ceil(n / PAR_PAGE) * PAR_PAGE));
+  return Math.min(NOUVEAU_MAX, Math.max(PAR_PAGE, Math.ceil(n / PAR_PAGE) * PAR_PAGE));
 }
 
 /**
@@ -107,7 +101,7 @@ function nombreDemande(valeur: string | undefined) {
  * colonnes qui défilent chacune, avec les mêmes lignes.
  *
  * Une seule lecture lourde pour les étapes (chantiers_ecran, 22.11.2026) : Nouveau par pages de 50 avec les nombres du jour,
- * chaque étape de Gardé à Signé (300 lignes au plus) ; la liste demandée (lireJusqua, ?n= lignes) pour une liste hors des
+ * chaque étape de Gardé à Signé (300 lignes au plus) ; la liste demandée (lirePage, ?n= lignes) pour une liste hors des
  * étapes. Le nombre d'une étape est chiffres.etapes[étape], et sa liste les lignes du rail à cette étape : la base compte
  * exactement ces lignes-là. Avec une entreprise choisie en haut, la lecture ne vise qu'elle : nombres et listes la suivent.
  */
@@ -142,8 +136,12 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // gardé dans chaque lien de la page. Les anciens liens de la liste des projets (?etat=gardes…) sont menés à l'adresse de la
   // liste qui fait ce travail.
   const lien = entrepriseDuLien(recherche.entreprise, actives);
-  const ancienne = adresseDepuisAncienFiltre({ etat: un(recherche.etat), etape: un(recherche.etape), liste: un(recherche.liste) }, lien);
+  const ancienne = adresseDepuisAncienFiltre({ ...recherche, etat: un(recherche.etat), note: un(recherche.note) }, lien);
   if (ancienne) redirect(ancienne);
+  const type = lireTypeChantier(recherche.type);
+  const noteMin = lireNoteChantier(un(recherche.note));
+  const filtres = { type, note: noteMin };
+  const selection = { ...filtres, entreprise: lien };
   const autre: AutreListe | null = lireAutreListe(un(recherche.liste));
   const etapeDemandee = lireEtape(un(recherche.etape));
   const etape: Etape = etapeDemandee ?? "nouveau";
@@ -154,46 +152,30 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   if (communeVue) {
     // Une commune de plus de 500 avis : la page suivante reprend après la clé de suite (?apres=…, ?p= : la place, affichée).
     const suite = cleDemandee(un(recherche.apres));
-    return <ListeCommune supabase={supabase} {...communeVue} idChoisi={idChoisi} actives={actives} lien={lien} apresCle={suite} position={suite ? departDemande(un(recherche.p)) : 0} />;
+    return <ListeCommune supabase={supabase} {...communeVue} {...filtres} idChoisi={idChoisi} actives={actives} lien={lien} apresCle={suite} position={suite ? departDemande(un(recherche.p)) : 0} />;
   }
+  const cible = autre ? { liste: autre } : { etape };
+  const adresseType = (type: TypeChantier) => lienListe({ ...cible, type, note: noteMin }, lien);
+  const surNouveau = !autre && (etape === "nouveau" || !etapeDemandee);
   const n = nombreDemande(un(recherche.n));
 
-  const noteMin = noteDemandee(un(recherche.note));
   // Après une clé de place (« Voir la suite » au-delà de 500 avis) : elle prime sur la position chiffrée.
-  const apresCle = cleDemandee(un(recherche.apres));
-  const departLu = apresCle ? 0 : departDemande(un(recherche.a));
+  const apresCle = surNouveau || autre ? cleDemandee(un(recherche.apres)) : null;
+  const departLu = (surNouveau || autre) && !apresCle ? departDemande(un(recherche.a)) : 0;
   // Après une clé : la place du premier avis montré, portée par l'adresse (affichage seulement).
   const positionCle = apresCle ? departDemande(un(recherche.p)) || null : null;
-  // Une position de Nouveau (a, n, apres) prise dans une autre liste (autre entreprise, autre filtre : pastille touchée,
-  // ?entreprise= changé) ne vaut rien ici : Nouveau repart du début, sans elle.
-  const pour = pourDe(idChoisi, noteMin);
-  const surNouveau = !autre && (etape === "nouveau" || !etapeDemandee);
-  if (surNouveau && !positionValable({ a: departLu, apres: apresCle, n }, un(recherche.pour), pour)) {
-    redirect(lienNouveauBrut({ note: noteMin }, lien));
+  // Les anciennes adresses des autres listes ne portaient que ?n=, sans « pour ». Elles ne sautent aucun avis.
+  const pour = pourDe(idChoisi, noteMin, type, autre);
+  const ancienNombre = autre && !recherche.pour && !apresCle && !departLu;
+  if ((surNouveau || autre) && !ancienNombre && !positionValable({ a: departLu, apres: apresCle, n }, un(recherche.pour), pour)) {
+    redirect(adresseType(type));
   }
-  // Une place dite par la note (« 443 notés 4 » touché) : changée en position d'après les nombres de ce moment, jamais
-  // d'après ceux de la page d'où vient le lien (des avis décidés entre-temps la décaleraient).
+  // Le serveur calcule la position de la note dans la même lecture que les lignes et les nombres.
   const dn = surNouveau && !apresCle && departLu === 0 ? noteDeDepart(un(recherche.dn)) : null;
-  const depart = dn
-    ? await lireChiffresDuJour(supabase, { entreprises: entreprisesLues })
-        .then((ch) => (ch.nouveauParNote ? departDepuisNote(ch.nouveauParNote, dn, noteMin) : 0))
-        .catch(() => 0)
-    : departLu;
-  // Lot 13 : une lecture par liste, au lieu de tout le rail. Nouveau : ses 50 premiers avis (trié par note, filtre et position
-  // de l'adresse) avec les nombres du jour ; Gardé à Signé sans les nombres (la base ne relit pas Nouveau).
-  // Avec un filtre, les nombres sans filtre en plus (« 418 avis sous la note 3 ne sont pas affichés »).
-  //
-  // L'écran arrive morceau par morceau (18.11.2026 : la base de production fait passer les lectures lourdes une par une). La
-  // page n'attend que Nouveau et les nombres du jour (le titre, le sélecteur des étapes, les autres listes et la liste Nouveau
-  // s'affichent alors) ; ce qui dépend de Gardé à Signé (la liste d'une de ces étapes, le tableau de l'ordinateur large, les
-  // envois en suspens) arrive à sa place, après les lectures légères qui en dépendent. Depuis le 22.11.2026, Nouveau et Gardé
-  // à Signé viennent de la même lecture (chantiers_ecran) ; sans elle (base sans la fonction), Gardé à Signé sont lus après
-  // Nouveau, comme avant. Une liste hors des étapes n'a qu'une lecture lourde : elle est attendue en entier, comme avant.
-  //
-  // Lot 5 : l'étape Devis est l'écran des devis, rangés par état, d'une seule lecture (listes et nombres ensemble). Lancée en même
-  // temps que les listes (elle ne dépend que de l'entreprise montrée), attendue avec elles ; une panne lève là où elle est
-  // attendue (le .catch vide ne sert qu'à ne pas la signaler deux fois si la page s'arrête avant).
-  const devisPromesse = !autre && etape === "devis" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);
+
+  // Le tableau par état contient aussi les devis autonomes. Sous un type, seules les lignes de l'étape Devis font foi,
+  // offres déposées comprises. Dans « Tout », la lecture des devis part toujours en parallèle et est attendue dans son bloc.
+  const devisPromesse = !type && !autre && etape === "devis" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);
   devisPromesse.catch(() => undefined);
   // Sur Gardé, Contacté, Devis ou Signé, aucune ligne de Nouveau ne s'affiche (ni au téléphone, ni dans le tableau de
   // l'ordinateur large, qui montre Gardé à Signé) : seuls ses nombres servent (le sélecteur des étapes, les colonnes). La
@@ -207,15 +189,17 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // « Toutes » : Nouveau entreprise par entreprise (la rangée « Par entreprise »). Gardé une minute (il ne repart pas après
   // chaque décision) : déjà gardé, il n'est pas redemandé ; sinon, il vient avec la lecture de l'écran, puis il est gardé.
   const veutParEntreprise = !idChoisi && surNouveau;
-  const parEntrepriseGardes = veutParEntreprise ? nombresParEntrepriseGardes() : null;
+  const parEntrepriseGardes = veutParEntreprise ? nombresParEntrepriseGardes({ type }) : null;
   const etapesLues = autre
     ? null
     : lancerEcranChantiers(supabase, {
         entreprises: entreprisesLues,
         limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0,
-        apres: depart,
+        type,
+        apres: departLu,
         apresCle,
-        noteMin,
+        departNote: dn,
+        noteMin: surNouveau ? noteMin : null,
         parEntreprise: veutParEntreprise && !parEntrepriseGardes,
       });
   // Attendue juste après Nouveau : une panne lève là.
@@ -225,28 +209,35 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         nouveauParEntrepriseDeLEcran(
           supabase,
           actives.map((e) => e.id),
-          { membre: Boolean(profil), deLEcran: etapesLues?.parEntreprise ?? Promise.resolve({ etat: "a_lire" as const }), gardes: parEntrepriseGardes },
+          { type, membre: Boolean(profil), deLEcran: etapesLues?.parEntreprise ?? Promise.resolve({ etat: "a_lire" as const }), gardes: parEntrepriseGardes },
         ),
       )
     : Promise.resolve([]);
-  const luBrut = await Promise.all([etapesLues ? etapesLues.nouveau : lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }), sansFiltreLu])
+  const luBrut = await Promise.all([
+    etapesLues ? etapesLues.nouveau : lirePage(supabase, { entreprises: entreprisesLues, liste: autre, type, limite: n, apres: departLu, apresCle }),
+    sansFiltreLu,
+  ])
     .then(([premiere, sansFiltre]) => ({ page: premiere, sansFiltre }))
     .catch((error: unknown) => {
       console.error("Chantiers : lecture", pourLeJournal(error));
       return { echec: true as const, cleRefusee: (error as { cleRefusee?: boolean }).cleRefusee === true, erreur: error };
     });
-  // Seule une clé de place refusée par la base (22023 : illisible) ramène au début de Nouveau ; toute autre panne se dit
+  // Seule une clé de place refusée par la base (22023 : illisible) ramène au début de la liste ; toute autre panne se dit
   // (« Les chantiers n'ont pas pu être lus »), jamais masquée par un retour au début.
-  if ("echec" in luBrut && luBrut.cleRefusee && !autre) redirect(lienNouveauBrut({ note: noteMin }, lien));
+  if ("echec" in luBrut && luBrut.cleRefusee && apresCle) redirect(adresseType(type));
   const lu = "echec" in luBrut ? null : luBrut;
   // La première lecture : Nouveau et les nombres du jour, ou la liste hors des étapes.
   const page: PageChantiers | null = lu?.page ?? null;
   if (!page) {
     return (
-      <LectureImpossible
-        titre="Les chantiers n'ont pas pu être lus"
-        texte={texteDeLecture("echec" in luBrut ? luBrut.erreur : null, "La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant.")}
-      />
+      <div className="flex flex-col gap-2 lg:gap-5">
+        <h1 className="text-titre">Chantiers</h1>
+        <ChoixType type={type} href={adresseType} />
+        <LectureImpossible
+          titre="Les chantiers n'ont pas pu être lus"
+          texte={texteDeLecture("echec" in luBrut ? luBrut.erreur : null, "La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant.")}
+        />
+      </div>
     );
   }
 
@@ -298,7 +289,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const decisions: Record<string, { decision: string; raison: string | null }> = {};
   // Écartés : les écarts en bloc encore en place (lot 13, étape 2), chacun avec « Annuler ». Une lecture manquée se dit.
   const ecartsEnBloc =
-    autre === "ecarte"
+    autre === "ecarte" && !type
       ? await lireEcartsEnBloc(supabase, idChoisi).catch((error: unknown) => {
           console.error("Chantiers : lecture des écarts en bloc", pourLeJournal(error));
           return null;
@@ -330,29 +321,16 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Un seul nombre pour Nouveau : avec un filtre de note, le rail garde le total (le bandeau du filtre dit ce qui est affiché).
   const nombres = ETAPES.map((e) => (e.code === "nouveau" && lu?.sansFiltre ? lu.sansFiltre.etapes.nouveau : c.etapes[e.code]));
   const indexEtape = ETAPES.findIndex((e) => e.code === etape);
-  const autres = autresProposees(c, autre);
-  // Nouveau lu par pages (lot 13) : ce qui reste après les avis montrés, et l'adresse de la page suivante (50 de plus ; au-delà de
-  // 500 d'un coup, la suite repart de la position atteinte).
-  const nouveauLu = autre ? [] : lignesDe(page, "nouveau");
-  // Après une clé, la position n'est pas connue : « Voir la suite » sans « sur N ».
-  const suiteLue = autre ? { suite: false, cle: null } : { suite: page.suite, cle: page.suiteCle ?? null };
-  const resteNouveau = autre ? 0 : apresCle ? (suiteLue.suite ? null : 0) : Math.max(0, c.etapes.nouveau - depart - nouveauLu.length);
-  // La page suivante : par la clé de place de la dernière ligne lue (suite par clé), jamais par un compte d'avis décidés.
-  const suivante = suiteNouveau_({ a: depart, apres: apresCle, n, lues: nouveauLu.length, suiteCle: suiteLue.cle });
-  // La place du premier avis montré (1 pour le début) : connue par la position, ou par l'adresse après une clé.
-  const debutNouveau = apresCle ? positionCle : depart + 1;
-  const nouvelleCle = Boolean(suivante.apres) && suivante.apres !== apresCle;
-  const positionSuivante = nouvelleCle ? (debutNouveau !== null ? debutNouveau + nouveauLu.length : null) : positionCle;
-  const plage = !autre && nouveauLu.length > 0 && debutNouveau !== null && (apresCle || depart > 0) ? { de: debutNouveau, a: debutNouveau + nouveauLu.length - 1, total: c.etapes.nouveau } : null;
-  const suiteNouveau: SuiteNouveau =
-    resteNouveau === null || resteNouveau > 0
-      ? {
-          href: lienNouveauBrut({ note: noteMin, pour, ...suivante, position: positionSuivante }, lien),
-          reste: resteNouveau,
-          // Au-delà de 500 lignes, la suite repart d'une nouvelle clé : le début de la liste se replie (et se dit).
-          repli: nouvelleCle,
-        }
-      : null;
+  const autres = autresProposees(c, autre).map((l) => ({
+    code: l.code,
+    titre: l.titre,
+    nombre: l.nombre,
+    href: lienListe({ liste: l.code, ...filtres }, lien),
+    detail: l.explication,
+  }));
+  const { suite, plage } = surNouveau || autre
+    ? paginationListe(page, { liste: autre, entreprise: lien, filtres, pour, n, apresCle, positionCle })
+    : { suite: null, plage: null };
 
   // Le sélecteur des étapes : ses nombres, et les clés des lignes de chaque étape (celles de la page donnée ; null : aucune).
   const rail = (lue: PageChantiers | null) => (
@@ -360,16 +338,17 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
       nombres={nombres}
       cles={ETAPES.map((e) => (autre || !lue ? [] : lignesDe(lue, e.code).map((l) => l.cle)))}
       choisie={autre ? undefined : indexEtape}
-      liens={ETAPES.map((e) => lienListe({ etape: e.code }, lien))}
-      tenir={!autre && etape === "nouveau"}
-      className="mx-2"
+      liens={ETAPES.map((e) => lienListe({ etape: e.code, ...filtres }, lien))}
+      tenir={surNouveau}
+      className="min-[360px]:mx-2"
     />
   );
   const enTeteNouveau = (parEntreprise: readonly NouveauDUneEntreprise[]) => (
     <EnTeteNouveau
       chiffres={lu?.sansFiltre ?? c}
+      type={type}
       noteMin={noteMin}
-      depart={depart}
+      depart={page.apres}
       reprise={Boolean(apresCle)}
       plage={plage}
       proposees={parEntreprise.flatMap((l) => {
@@ -392,8 +371,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   );
 
   return (
-    // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
-    <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi} envoisEnSuspens={resteAutre?.suspens.parEntreprise}>
+    // Un autre type, une autre liste ou une autre entreprise : aucune ligne décidée d'avant ne reste tenue ni ne compte.
+    <Decisions key={pour} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi} envoisEnSuspens={resteAutre?.suspens.parEntreprise}>
       {/* Les envois en suspens (fenêtre « Changer ») : avec la page pour une liste hors des étapes ; pour les étapes, dès que
           Gardé à Signé sont lues (ils remplacent ceux d'avant). */}
       {resteAutre ? (
@@ -407,7 +386,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         {/* Au téléphone, « Autres listes » tient sur la ligne du titre : une ligne de gagnée au-dessus de la liste. */}
         <header className="flex items-start justify-between gap-3 px-1 lg:px-0">
           <div className="min-w-0">
-          <h1 className="text-titre">Chantiers</h1>
+          <h1 className="text-titre max-[360px]:text-[24px]">Chantiers</h1>
           {/* On sait toujours pour qui on regarde : l'entreprise choisie en haut, ou toutes. */}
           <p className="mt-0.5 text-courant text-encre-2">
             {nomChoisi ? (
@@ -421,13 +400,10 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             )}
           </p>
           </div>
-          <AutresListesTelephone
-            forme="pastille"
-            autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, lien), detail: l.explication }))}
-            choisie={autre}
-          />
+          <AutresListesTelephone forme="pastille" autres={autres} choisie={autre} />
         </header>
 
+        <ChoixType type={type} href={adresseType} />
         {/* Le sélecteur des étapes, partout : sur ordinateur large aussi, en bandeau compact au-dessus de la liste Nouveau pleine
             largeur ou du tableau de Gardé à Signé (ergonome, 16.11.2026). */}
         <div className="flex flex-col gap-3 lg:max-w-[760px]">
@@ -445,7 +421,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           </Carte>
         </div>
         {/* « Délai manqué » en évidence seulement sur Nouveau et Gardé, là où un chantier peut laisser filer son délai. */}
-        <AutresListes autres={autres} choisie={autre} entreprise={lien} montrerManque={!autre && (etape === "nouveau" || etape === "garde")} />
+        <AutresListes autres={autres} choisie={autre} montrerManque={!autre && (etape === "nouveau" || etape === "garde")} />
 
         <Bloc
           lecture={parEntrepriseLu}
@@ -467,7 +443,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
               <NouveauParEntreprise
                 lignes={parEntreprise}
                 entreprises={entreprises.map((e) => ({ id: e.id, court: e.court, nom: e.nom ?? e.court }))}
-                href={(id) => lienNouveauBrut({ note: null }, id)}
+                href={(id) => lienNouveau(filtres, id)}
                 className="px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none"
               />
             )
@@ -476,7 +452,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         {surNouveau && <BarreCollee pour={nomChoisi ? (actives.find((e) => e.id === idChoisi)?.name ?? nomChoisi) : "toutes vos entreprises"} />}
         {/* Le filtre de note tout de suite ; les entreprises que le geste en bloc propose en « Toutes » avec les nombres par
             entreprise (le même en-tête, sans elles, en attendant). */}
-        {!autre && (etape === "nouveau" || !etapeDemandee) && (
+        {surNouveau && (
           <Bloc lecture={parEntrepriseLu} attente={enTeteNouveau([])}>
             {(parEntreprise) => enTeteNouveau(parEntreprise)}
           </Bloc>
@@ -487,8 +463,10 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             jour={jour}
             page={page}
             nombre={nombreAutre(c, autre)}
-            n={n}
-            entreprise={lien}
+            selection={selection}
+            suite={suite}
+            plage={plage}
+            reprise={Boolean(apresCle || page.apres)}
             reprises={reprises}
             decisions={decisions}
             repriseIllisible={!lecturesReprise.lu}
@@ -501,7 +479,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           // Nouveau : la même liste partout, pleine largeur sur ordinateur large (une rangée par avis) ; elle n'attend que la
           // première lecture.
           <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:max-w-none">
-            <ListeEtape etape="nouveau" jour={jour} page={page} suite={suiteNouveau} envois={{}} entreprisesDesLettres={{}} devis={null} />
+            <ListeEtape etape="nouveau" jour={jour} page={page} selection={selection} suite={suite} envois={{}} entreprisesDesLettres={{}} devis={null} />
           </div>
         ) : (
           // Gardé à Signé : la liste de l'étape jusqu'à l'ordinateur moyen, le tableau de ces quatre étapes sur ordinateur large ;
@@ -517,7 +495,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
               reste ? (
                 <>
                   <div className={cn("flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5", "xl:hidden")}>
-                    <ListeEtape etape={etape} jour={jour} page={reste.page} suite={suiteNouveau} envois={reste.envois} entreprisesDesLettres={reste.entreprisesDesLettres} devis={devisParEtat} />
+                    <ListeEtape etape={etape} jour={jour} page={reste.page} selection={selection} suite={suite} envois={reste.envois} entreprisesDesLettres={reste.entreprisesDesLettres} devis={devisParEtat} />
                   </div>
                   {/* Lot 5, maquette écran 5 : l'étape Devis ouvre, sur ordinateur large, le tableau des devis rangé par état (les
                       mêmes devis, mots et montants TVA comprise que la liste du téléphone) au lieu des colonnes des étapes. */}
@@ -531,7 +509,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
                       {/* « Nouveau devis » : le bouton du menu de gauche, toujours visible à cette largeur. */}
                     </div>
                   ) : (
-                    <Tableau jour={jour} page={reste.page} suite={suiteNouveau} choisie={indexEtape} envois={reste.envois} entreprisesDesLettres={reste.entreprisesDesLettres} />
+                    <Tableau jour={jour} page={reste.page} selection={selection} suite={suite} choisie={indexEtape} envois={reste.envois} entreprisesDesLettres={reste.entreprisesDesLettres} />
                   )}
                 </>
               ) : (
@@ -549,12 +527,10 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
 function AutresListes({
   autres,
   choisie,
-  entreprise,
   montrerManque,
 }: {
-  autres: ReturnType<typeof autresProposees>;
+  autres: React.ComponentProps<typeof AutresListesTelephone>["autres"];
   choisie: AutreListe | null;
-  entreprise: string | null;
   montrerManque: boolean;
 }) {
   return (
@@ -564,7 +540,7 @@ function AutresListes({
     {/* Au téléphone, le bouton est sur la ligne du titre ; ici, la seule bande « Délai manqué » quand elle compte. */}
     <AutresListesTelephone
       forme="bande"
-      autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, entreprise) }))}
+      autres={autres}
       choisie={choisie}
       montrerManque={montrerManque}
     />
@@ -579,7 +555,8 @@ function AutresListes({
           return (
             <li key={l.code} className="shrink-0">
               <Link
-                href={lienListe({ liste: l.code }, entreprise)}
+                href={l.href}
+                prefetch={false}
                 aria-current={prise ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-12 items-center gap-1.5 rounded-full px-3.5 text-[15px] font-semibold whitespace-nowrap",
@@ -615,28 +592,43 @@ function Coupee({ page }: { page: PageChantiers }) {
 }
 
 /** Ce que l'étape vide propose de faire, sans reproche. */
-function ActionVide({ etape, page }: { etape: Etape; page: PageChantiers }) {
+function ActionVide({ etape, page, selection }: { etape: Etape; page: PageChantiers; selection: Selection }) {
   const c = page.chiffres;
-  if (etape === "nouveau" && c.etapes.garde > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=garde">Voir les chantiers gardés</BoutonLien>;
-  if (etape === "garde" && c.etapes.nouveau > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=nouveau">Trier les nouveaux</BoutonLien>;
-  if (etape === "contacte" && c.etapes.garde > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=garde">Voir les chantiers gardés</BoutonLien>;
-  // Rien de gardé non plus : le geste d'avant, comme Gardé vide (contrôle d'ensemble, D14).
-  if (etape === "contacte" && c.etapes.nouveau > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=nouveau">Trier les nouveaux</BoutonLien>;
-  if (etape === "devis") {
+  const { entreprise, type, note } = selection;
+  const vers = (etape: Etape) => lienListe({ etape, type, note }, entreprise);
+  if (etape === "nouveau" && note) {
+    return <BoutonLien variante="secondaire" href={lienNouveau({ type, note: null }, entreprise)} prefetch={false}>Voir toutes les notes</BoutonLien>;
+  }
+  if ((etape === "nouveau" || etape === "contacte") && c.etapes.garde > 0) {
+    return <BoutonLien variante="secondaire" href={vers("garde")} prefetch={false}>Voir les chantiers gardés</BoutonLien>;
+  }
+  if ((etape === "garde" || etape === "contacte") && c.etapes.nouveau > 0) {
+    return <BoutonLien variante="secondaire" href={vers("nouveau")} prefetch={false}>Trier les nouveaux</BoutonLien>;
+  }
+  if (etape === "devis" && !type) {
     return (
       <BoutonLien variante="secondaire" href={NOUVEAU_DEVIS.href} icone={FilePlus2}>
         {NOUVEAU_DEVIS.labelLong}
       </BoutonLien>
     );
   }
-  if (etape === "signe" && c.etapes.devis > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=devis">Voir les devis en cours</BoutonLien>;
+  if (etape === "signe" && c.etapes.devis > 0) {
+    const titre = type ? titreEtape("devis", lignesDe(page, "devis")) : TITRES.devis;
+    return <BoutonLien variante="secondaire" href={vers("devis")} prefetch={false}>Voir les {titre.toLowerCase()}</BoutonLien>;
+  }
   return null;
 }
 
 /** Le texte d'une étape vide ; Signé dit quel devis est le plus proche de l'être. */
-function texteVide(etape: Etape, page: PageChantiers) {
-  if (etape === "signe") return texteSigneVide(lignesDe(page, "devis"));
-  return VIDE_ETAPE[etape].texte;
+function motsVide(etape: Etape, page: PageChantiers, { type, note }: Selection) {
+  if (etape === "nouveau" && note) {
+    return { titre: `${type ? aucunDuType(type) : "Aucun avis"} à trier avec ces notes`, texte: "Essayez avec toutes les notes." };
+  }
+  if (type) {
+    return { titre: `${aucunDuType(type)} ${etape === "nouveau" ? "à trier" : "à cette étape"}`, texte: "Sélectionnez « Tout » pour voir tous les types de chantiers." };
+  }
+  if (etape === "signe") return { titre: VIDE_ETAPE.signe.titre, texte: texteSigneVide(lignesDe(page, "devis")) };
+  return VIDE_ETAPE[etape];
 }
 
 const TITRES: Record<Exclude<Etape, "nouveau">, string> = {
@@ -662,6 +654,7 @@ function ListeEtape({
   etape,
   jour,
   page,
+  selection,
   suite,
   envois,
   entreprisesDesLettres,
@@ -670,6 +663,7 @@ function ListeEtape({
   etape: Etape;
   jour: string;
   page: PageChantiers;
+  selection: Selection;
   suite: SuiteNouveau;
   envois: EtatsEnvoi;
   entreprisesDesLettres: Record<string, string>;
@@ -678,7 +672,7 @@ function ListeEtape({
   const c = page.chiffres;
   const lignes = lignesDe(page, etape);
   if (etape === "nouveau") {
-    return <ListeNouveau jour={jour} lignes={lignes} total={c.etapes.nouveau} parNote={c.nouveauParNote} suite={suite} vide={<Vide etape={etape} page={page} />} />;
+    return <ListeNouveau jour={jour} lignes={lignes} total={c.etapes.nouveau} parNote={c.nouveauParNote} suite={suite} vide={<Vide etape={etape} page={page} selection={selection} />} />;
   }
   // Lot 5 : l'étape Devis est l'écran des devis, rangés par état (à finir, à relancer, envoyés), chacun ouvre son devis.
   if (etape === "devis" && devis && (devis.erreur || devis.nombres.a_finir + devis.nombres.a_relancer + devis.nombres.envoye + devis.nombres.signe + devis.nombres.perdu > 0)) {
@@ -697,7 +691,7 @@ function ListeEtape({
       </>
     );
   }
-  if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} />;
+  if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} selection={selection} />;
   return (
     <Carte titre={titreEtape(etape, lignes)} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {/* Une seule étape à l'écran, sans Nouveau : une ligne qu'on vient de décider s'y montre tout de suite. */}
@@ -707,12 +701,22 @@ function ListeEtape({
   );
 }
 
-function Vide({ etape, page }: { etape: Etape; page: PageChantiers }) {
+function Vide({ etape, page, selection }: { etape: Etape; page: PageChantiers; selection: Selection }) {
   const Icone = ETAPES_ICONES[etape];
+  const { titre, texte } = motsVide(etape, page, selection);
   return (
     <Carte>
-      <EtatVide icone={Icone} titre={VIDE_ETAPE[etape].titre} action={<ActionVide etape={etape} page={page} />}>
-        {texteVide(etape, page)}
+      <EtatVide
+        icone={Icone}
+        titre={titre}
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {selection.type && <RetourTout href={lienListe({ etape, note: selection.note }, selection.entreprise)} />}
+            <ActionVide etape={etape} page={page} selection={selection} />
+          </div>
+        }
+      >
+        {texte}
       </EtatVide>
     </Carte>
   );
@@ -721,7 +725,7 @@ function Vide({ etape, page }: { etape: Etape; page: PageChantiers }) {
 const ETAPES_ICONES = Object.fromEntries(ETAPES_KIT.map((e) => [e.cle, e.icone])) as Record<Etape, (typeof ETAPES_KIT)[number]["icone"]>;
 
 /** Ordinateur large : les cinq étapes en colonnes qui défilent chacune ; les mêmes lignes et les mêmes nombres. */
-function Tableau({ jour, page, suite, choisie, envois, entreprisesDesLettres }: { jour: string; page: PageChantiers; suite: SuiteNouveau; choisie?: number; envois: EtatsEnvoi; entreprisesDesLettres: Record<string, string> }) {
+function Tableau({ jour, page, selection, suite, choisie, envois, entreprisesDesLettres }: { jour: string; page: PageChantiers; selection: Selection; suite: SuiteNouveau; choisie: number; envois: EtatsEnvoi; entreprisesDesLettres: Record<string, string> }) {
   const c = page.chiffres;
   const nouveau = lignesDe(page, "nouveau");
   const colonne = (etape: Exclude<Etape, "nouveau">) => ({
@@ -735,10 +739,15 @@ function Tableau({ jour, page, suite, choisie, envois, entreprisesDesLettres }: 
           surTuile
           envois={envois}
           entreprisesDesLettres={entreprisesDesLettres}
-          vide={{ titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) }}
+          vide={motsVide(etape, page, selection)}
         />
+      ) : selection.type && ETAPES[choisie].code === etape ? (
+        <div className="flex flex-col items-start gap-2 px-1.5 py-1.5">
+          <p className="text-second font-semibold">{motsVide(etape, page, selection).titre}</p>
+          <RetourTout href={lienListe({ etape, note: selection.note }, selection.entreprise)} />
+        </div>
       ) : undefined,
-    vide: { titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) },
+    vide: motsVide(etape, page, selection),
   });
   return (
     <>
@@ -761,7 +770,7 @@ function Tableau({ jour, page, suite, choisie, envois, entreprisesDesLettres }: 
         },
         colonne("garde"),
         colonne("contacte"),
-        {
+        selection.type ? colonne("devis") : {
           ...colonne("devis"),
           contenu: (
             <>
@@ -785,8 +794,10 @@ function ListeAutre({
   jour,
   page,
   nombre,
-  n,
-  entreprise,
+  selection,
+  suite,
+  plage,
+  reprise,
   reprises,
   decisions,
   repriseIllisible,
@@ -799,8 +810,10 @@ function ListeAutre({
   jour: string;
   page: PageChantiers;
   nombre: number;
-  n: number;
-  entreprise: string | null;
+  selection: Selection;
+  suite: SuiteNouveau;
+  plage: Parameters<typeof textePlage>[0] | null;
+  reprise: boolean;
   reprises: Record<string, Reprise>;
   decisions: Record<string, { decision: string; raison: string | null }>;
   repriseIllisible: boolean;
@@ -811,22 +824,37 @@ function ListeAutre({
   entreprisesDesLettres: Record<string, string>;
 }) {
   const def = AUTRES_LISTES.find((l) => l.code === liste)!;
-  const reste = Math.max(0, page.total - page.lignes.length);
+  const { type, note, entreprise } = selection;
   return (
     <Carte titre={def.titre} compteur={nombre} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       <p className="px-[18px] pb-2 text-second text-encre-2">{def.explication}</p>
+      {reprise && (
+        <p id="autre-plage" className="flex scroll-mt-3 flex-wrap items-center gap-x-3 px-[18px] text-courant text-encre-2">
+          <b className="font-bold text-encre">{plage ? textePlage(plage) : "Début de la liste replié"}</b>
+          <Link href={lienListe({ liste, type, note }, entreprise)} prefetch={false} className="inline-flex min-h-12 items-center font-bold text-action-texte hover:underline">
+            Revenir au début
+          </Link>
+        </p>
+      )}
       {repriseIllisible && (
         <p className="px-[18px] pb-2 text-courant font-semibold text-erreur">
           Ce qu&apos;on peut remettre à trier n&apos;a pas pu être lu : les boutons « Remettre à trier » manquent. Rechargez la page dans un instant.
         </p>
       )}
-      {ecartsEnBloc === null ? (
+      {type && liste === "ecarte" ? (
+        <p className="px-[18px] pb-2 text-second text-encre-2">
+          Les écarts en bloc concernent les deux types d’avis. Pour les annuler, choisissez « Tout ».
+        </p>
+      ) : ecartsEnBloc === null ? (
         <p className="px-[18px] pb-2 text-courant font-semibold text-erreur">Les écarts en bloc n&apos;ont pas pu être lus : rechargez la page dans un instant.</p>
       ) : (
-        <EcartsEnBloc ecarts={ecartsEnBloc} noms={noms} />
+        ecartsEnBloc.length > 0 && <EcartsEnBloc ecarts={ecartsEnBloc} noms={noms} />
       )}
       {page.lignes.length === 0 ? (
-        <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>
+        <div className="flex flex-col items-start gap-2 px-[18px] pt-1 pb-3 text-courant text-encre-2">
+          <p>{reprise && page.total > 0 ? "Il ne reste plus de chantier après cette position." : type ? `${aucunDuType(type)} dans cette liste.` : def.vide}</p>
+          {type && <RetourTout href={lienListe({ liste, note }, entreprise)} />}
+        </div>
       ) : liste === "fin_proche" || liste === "nouveaux_du_matin" ? (
         // ✕ ✓ seulement sur les lignes de l'étape Nouveau ; une ligne déjà en route (Gardé, Contacté…) s'affiche comme dans
         // son étape, avec sa suite à faire, sans geste de tri.
@@ -848,15 +876,7 @@ function ListeAutre({
       ) : (
         <LignesAutres liste={liste} jour={jour} lignes={page.lignes} reprises={reprises} decisions={decisions} />
       )}
-      {reste > 0 &&
-        (n < N_MAX ? (
-          <LienCarte href={lienListe({ liste }, entreprise, Math.min(N_MAX, n + PAR_PAGE))} scroll={false}>
-            {reste === 1 ? "Voir le dernier" : `Voir la suite (${reste} de plus)`}
-          </LienCarte>
-        ) : (
-          // Au-delà de 2 500 lignes, la page n'en lit pas plus : on le dit, sans faire croire que la liste est entière.
-          <p className="px-[18px] py-3 text-courant text-encre-2">{`La liste s'arrête ici : ${N_MAX} chantiers montrés sur ${page.total}. Choisissez une entreprise en haut pour la raccourcir.`}</p>
-        ))}
+      {suite && <LienSuite suite={suite} dans="autre" />}
     </Carte>
   );
 }

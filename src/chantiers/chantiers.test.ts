@@ -17,6 +17,7 @@ import {
   titreEtat,
 } from "./chantiers";
 import type { HorsRail, LigneChantier, Liste } from "./rail";
+import { lireTypeChantier } from "./type-chantier";
 
 // Valeurs d'essai seulement : aucun nom de client ni de chantier réel.
 
@@ -94,6 +95,24 @@ test("adresses : étapes et listes connues seulement ; anciens filtres de la lis
   assert.deepEqual(depuisAncienFiltre("ecartes"), { liste: "ecarte" });
   assert.deepEqual(depuisAncienFiltre("fermes_sans_decision"), { liste: "clos" });
   assert.equal(depuisAncienFiltre("tout"), null);
+});
+
+test("types de chantiers : les deux valeurs exactes, sinon Tout, y compris pour un paramètre répété", () => {
+  assert.equal(lireTypeChantier("appel_offres"), "appel_offres");
+  assert.equal(lireTypeChantier("enquete"), "enquete");
+  for (const valeur of [undefined, null, "", 1, "tout", "devis_plans", "enquete ", "ENQUETE", ["enquete", "appel_offres"], {}, "__proto__"]) {
+    assert.equal(lireTypeChantier(valeur), null);
+  }
+});
+
+test("étapes, autres listes et anciens liens gardent le type, l'entreprise et la note de Nouveau", async () => {
+  const { lienListe, adresseDepuisAncienFiltre } = await import("./chantiers");
+  assert.equal(lienListe({ etape: "devis", type: "appel_offres", note: 4 }, "toutes"), "/chantiers?etape=devis&type=appel_offres&note=4&entreprise=toutes");
+  assert.equal(lienListe({ liste: "clos", type: "enquete", note: 3 }, "e1", 100), "/chantiers?liste=clos&type=enquete&note=3&n=100&entreprise=e1");
+  assert.equal(lienListe({ etape: "garde", type: null, note: 3 }, "e1"), "/chantiers?etape=garde&note=3&entreprise=e1");
+  assert.equal(adresseDepuisAncienFiltre({ etat: "gardes", type: "enquete", note: "4" }, "e1"), "/chantiers?etape=garde&type=enquete&note=4&entreprise=e1");
+  assert.equal(adresseDepuisAncienFiltre({ etat: "ecartes", type: "appel_offres", note: "3" }), "/chantiers?liste=ecarte&type=appel_offres&note=3");
+  assert.equal(adresseDepuisAncienFiltre({ etat: "ecartes", type: "plans", note: "1" }), "/chantiers?liste=ecarte");
 });
 
 test("autres listes : plus tard, mis de côté et écartés toujours proposés ; les autres seulement quand elles comptent", () => {

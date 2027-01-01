@@ -42,6 +42,7 @@ export function NouveauParEntreprise({
             <li key={l.id} className="shrink-0 snap-start sm:min-w-0">
               <Link
                 href={href(l.id)}
+                prefetch={false}
                 aria-label={`${e.nom} : ${texteParEntreprise(l)}, ${l.total} avis dans Nouveau`}
                 className="flex min-h-12 flex-col justify-center rounded-tuile bg-carte px-3 py-1.5 shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2 active:bg-filet"
               >

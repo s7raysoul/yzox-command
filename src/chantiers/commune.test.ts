@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adresseCommune, motTermineLe, rangerCommune, retourCommune, aLaCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
+import { adresseCommune, adresseSuiteCommune, motTermineLe, rangerCommune, retourCommune, aLaCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
 
 // La liste d'une commune : toujours avec son canton (Cressier NE n'est pas Cressier FR).
 
@@ -8,6 +8,14 @@ test("l'adresse d'une commune porte la commune et le canton ; « Carouge (GE) »
   assert.equal(adresseCommune("Cressier", "NE"), "/chantiers?commune=Cressier&canton=NE");
   assert.equal(adresseCommune("Carouge (GE)", "GE"), "/chantiers?commune=Carouge&canton=GE");
   assert.equal(adresseCommune("Cressier", "FR", "e1"), "/chantiers?commune=Cressier&canton=FR&entreprise=e1");
+});
+
+test("la suite d'une commune garde type, note et entreprise ; le début ne reprend ni clé ni position", () => {
+  const filtres = { type: "appel_offres", note: 3 } as const;
+  const debut = "/chantiers?commune=Gen%C3%A8ve&canton=GE&type=appel_offres&note=3&entreprise=toutes";
+  assert.equal(adresseCommune("Genève", "GE", "toutes", filtres), debut);
+  assert.equal(adresseSuiteCommune("Genève", "GE", "toutes", "a/b+cd==", 500, filtres), `${debut}&apres=a%2Fb%2Bcd%3D%3D&p=500`);
+  assert.equal(adresseCommune("Le Landeron", "NE", null, { type: null, note: 3 }), "/chantiers?commune=Le+Landeron&canton=NE&note=3");
 });
 
 test("la commune et le canton se lisent ensemble, ou pas du tout", () => {
