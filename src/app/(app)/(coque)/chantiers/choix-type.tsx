@@ -25,7 +25,7 @@ export function ChoixType({ type, href }: { type: TypeChantier; href: (choix: Ty
                 className={cn(
                   "flex h-full min-h-12 items-center justify-center rounded-full px-1.5 py-1 text-center text-[15px] leading-tight font-bold text-balance transition-colors motion-reduce:transition-none sm:text-courant",
                   "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus",
-                  pris ? "bg-carte text-encre shadow-carte outline-[1.5px] -outline-offset-[1.5px] outline-filet-fort" : "text-encre-2 hover:text-encre",
+                  pris ? "bg-carte text-encre shadow-carte outline-2 -outline-offset-2 outline-encre-2" : "text-encre-2 hover:text-encre",
                 )}
               >
                 {choix.texte}
