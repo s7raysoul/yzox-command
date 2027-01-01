@@ -253,6 +253,6 @@ export async function lireCommune(
     lignes: ouvertes,
     suite: page.suite,
     suiteCle: page.suite && typeof page.suite_cle === "string" ? page.suite_cle : null,
-    chiffres: chiffres && page.chiffres ? lireChiffres(page.chiffres) : null,
+    chiffres: chiffres ? lireChiffres(page.chiffres) : null,
   };
 }

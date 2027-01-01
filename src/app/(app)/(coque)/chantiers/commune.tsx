@@ -26,6 +26,11 @@ import { aucunDuType, ChoixType, RetourTout } from "./choix-type";
 /** Avis lus par page (la base en rend 500 au plus) ; au-delà, « Voir les suivants » reprend après la clé de la dernière ligne. */
 export const LIGNES_COMMUNE = 500;
 
+/** Sur plusieurs pages, distinguer les lignes visibles du total du groupe dans la commune. */
+function compteur(montres: number, total: number) {
+  return montres < total ? `${montres} sur ${total}` : total;
+}
+
 export async function ListeCommune({
   supabase,
   commune,
@@ -61,7 +66,7 @@ export async function ListeCommune({
   const courts = new Map(actives.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const noms = (ids: readonly string[]) => listeNoms(ids.flatMap((id) => (courts.has(id) ? [courts.get(id)!] : [])));
   // L'erreur gardée avec la lecture : « La base est occupée » si la file commune l'a refusée.
-  const { page, erreur } = await lireCommune(supabase, { entreprises, commune, canton, type, limite, apresCle }).then(
+  const { page, erreur } = await lireCommune(supabase, { entreprises, commune, canton, type, limite, apresCle, chiffres: true }).then(
     (lue) => ({ page: lue, erreur: null as unknown }),
     (error: unknown) => {
       console.error("Chantiers : liste d'une commune", pourLeJournal(error));
@@ -72,8 +77,9 @@ export async function ListeCommune({
   // Un seul mot pour ce qui est fermé sans décision : les fermés récents (« clos », moins de 7 jours) rejoignent les terminés,
   // date de fermeture sur la ligne ; « Hors des cinq étapes » ne garde que ce qui en est sorti par une décision ou un geste.
   const { enCours, horsEtapes, termines } = rangerCommune(page?.lignes ?? [], page?.termines ?? []);
-  const fermesRecents = termines.length - (page?.termines.length ?? 0);
-  const nombreTermines = (page?.nombreTermines ?? 0) + fermesRecents;
+  const nombreEnCours = Object.values(page?.chiffres?.etapes ?? {}).reduce((somme, n) => somme + n, 0);
+  const nombreTermines = (page?.nombreTermines ?? 0) + (page?.chiffres?.horsRail.clos ?? 0);
+  const nombreHorsEtapes = (page?.total ?? 0) - nombreEnCours - nombreTermines;
   const montres = enCours.length + horsEtapes.length + termines.length;
   const bilan = page && (!type || page.total > 0) ? phraseCommune(page.total, nombreTermines) : null;
   const ligne = (l: LigneChantier) => (
@@ -83,7 +89,7 @@ export async function ListeCommune({
       canton={l.sorte === "devis_plans" ? null : l.canton}
       objet={titreAffiche(l)}
       etat={{ texte: titreEtat(l, noms(l.entreprises)), ton: l.etape === "signe" ? "pret" : "neutre" }}
-      // Le retour du chantier revient ici (arrière dans l'historique) ; sans historique, à la liste de son étape.
+      // Le retour retrouve la commune et ses filtres, même sans historique.
       href={lienChantier(l, DEPUIS_COMMUNE, lien, { type, note })}
     />
   );
@@ -105,13 +111,15 @@ export async function ListeCommune({
             "Toutes les entreprises."
           )}
         </p>
-        {/* Une page suivante dit où l'on est, et ramène au début. */}
-        {apresCle && page && (
+        {/* La première page aussi dit quelle partie de la commune elle montre. */}
+        {page && (apresCle || page.suite) && (
           <p className="mt-1 text-second text-encre-2">
             {montres > 0 && `${plageCommune(position, montres, page.total)}. `}
-            <Link href={adresseType(type)} prefetch={false} className="inline-flex min-h-12 items-center font-bold text-action-texte underline">
-              Revenir au début
-            </Link>
+            {apresCle && (
+              <Link href={adresseType(type)} prefetch={false} className="inline-flex min-h-12 items-center font-bold text-action-texte underline">
+                Revenir au début
+              </Link>
+            )}
           </p>
         )}
         {/* Revenir aux chantiers de toutes les communes (les cinq étapes) : le lien dit où il mène. */}
@@ -152,19 +160,19 @@ export async function ListeCommune({
       ) : (
         <>
           {enCours.length > 0 && (
-            <Carte titre="En cours" compteur={enCours.length}>
+            <Carte titre="En cours" compteur={compteur(enCours.length, nombreEnCours)}>
               {enCours.map(ligne)}
             </Carte>
           )}
           {horsEtapes.length > 0 && (
-            <Repli titre="Hors des cinq étapes" apercu={horsEtapes.length} ouvert={horsEtapes.length <= TERMINES_DEPLIES}>
+            <Repli titre="Hors des cinq étapes" apercu={compteur(horsEtapes.length, nombreHorsEtapes)} ouvert={horsEtapes.length <= TERMINES_DEPLIES}>
               {horsEtapes.map(ligne)}
             </Repli>
           )}
           {/* Les avis terminés sans décision : après les chantiers ouverts, le plus récemment fermé d'abord ; repliés quand ils
               sont nombreux. Chacun s'ouvre comme les autres. */}
           {termines.length > 0 && (
-            <Repli titre="Terminés, sans décision" apercu={nombreTermines} ouvert={termines.length <= TERMINES_DEPLIES}>
+            <Repli titre="Terminés, sans décision" apercu={compteur(termines.length, nombreTermines)} ouvert={termines.length <= TERMINES_DEPLIES}>
               {termines.map((l) => (
                 <LigneSuivi
                   key={l.cle}

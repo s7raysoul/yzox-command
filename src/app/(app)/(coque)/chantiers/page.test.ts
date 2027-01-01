@@ -158,7 +158,7 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   assert.deepEqual(appels, [["liste", { entreprises: [E1], liste: "ecarte", type: "enquete", limite: 50, apres: 0, apresCle: "cle-suite" }]]);
   const commune = { commune: "Genève", canton: "GE", type: "enquete", note: "3", entreprise: E1, apres: "cle-suite", p: "501" };
   await assert.rejects(rendu(commune), { destination: `/chantiers?commune=Gen%C3%A8ve&canton=GE&type=enquete&note=3&entreprise=${E1}` });
-  assert.deepEqual(appels, [["commune", { entreprises: [E1], commune: "Genève", canton: "GE", type: "enquete", limite: 500, apresCle: "cle-suite" }]]);
+  assert.deepEqual(appels, [["commune", { entreprises: [E1], commune: "Genève", canton: "GE", type: "enquete", limite: 500, apresCle: "cle-suite", chiffres: true }]]);
   erreur = new Error("Lecture interrompue");
   assert.match((await rendu(reprise)).html, /Les chantiers n&#x27;ont pas pu être lus/);
   assert.match((await rendu(commune)).html, /Cette commune n&#x27;a pas pu être lue/);
