@@ -207,14 +207,28 @@ Branche `type-chantiers`, préparée à partir de `1483e6f9`. **Aucune mise en l
 
 Dans Chantiers, « Tout » garde la liste actuelle, y compris les devis sur plans. Les deux autres choix retiennent exactement les lignes de sorte `appel_offres` ou `enquete`. Un avis suivi reste dans son étape, même si une lettre ou un devis lui est rattaché. Le type est appliqué avant les comptes et la limite. La note reste un filtre de Nouveau. Les nombres de l’accueil et de l’icône gardent leur portée habituelle.
 
+Dans « Tout » à l’étape Devis, le tableau par état contient déjà les devis. Seules les offres déposées en attente ont une suite distincte, avec leur propre nombre. Une offre liée à un devis perdu reste accessible. Un devis actif garde sa priorité habituelle. Pour éviter d’écarter des avis masqués, les actions en bloc restent disponibles dans « Tout ».
+
 **Ordre de publication**
 
 1. Avant toute écriture, relever le déploiement Netlify à restaurer, le numéro de version de l’application et les migrations Supabase. La référence v4.15 compte 134 migrations, la dernière étant `20261214100000`. Vérifier l’absence de traitement en cours, les définitions et droits des trois fonctions ci-dessous, le réglage `pgrst.db_pre_request=public.file_commune` du rôle `authenticator`, l’empreinte de cette fonction et celle de `price_items`. Faire ces lectures une à une, hors collecte.
 2. Vérifier que `pnpm supabase db push --linked --dry-run` propose uniquement `20270101100000_type_chantiers.sql`. Si l’état de départ diffère, examiner les écarts avant de poursuivre. La migration vérifie le corps de `chantiers_page_sur` et annule le bloc en cas de divergence.
 3. **Base en premier.** Appliquer cette seule migration par `pnpm supabase db push --linked --yes`. Elle remplace les trois fonctions dans un bloc atomique et demande le rechargement du schéma à PostgREST. Les arguments ajoutés sont facultatifs, les appels de l’ancienne application restent valables. Aucune table métier, fonction de note, file d’attente ou variable d’environnement ne change.
-4. Vérifier en lecture seule les 135 migrations, la même quantité de fonctions et une seule signature par nom. `chantiers_page_sur` a 14 arguments, `chantiers_page` en a 13, toutes deux finissent par `p_sorte`. `chantiers_ecran` en a 12 et finit par `p_sorte, p_depart_note`. Tous ces ajouts valent `NULL` par défaut. L’exécution reste permise à `authenticated` et `service_role`, interdite à `anon` et `public`. Contrôler à nouveau le crochet de la file et les empreintes. Ne pas exécuter les essais SQL de volume en production.
+4. Vérifier en lecture seule les 135 migrations, la même quantité de fonctions et une seule signature par nom. `chantiers_page_sur` a 14 arguments, `chantiers_page` en a 13, toutes deux finissent par `p_sorte`. `chantiers_ecran` en a 13 et finit par `p_sorte, p_depart_note, p_devis_par_etat`. Les deux premiers paramètres valent `NULL` par défaut, le dernier vaut `false`. L’exécution reste permise à `authenticated` et `service_role`, interdite à `anon` et `public`. Contrôler à nouveau le crochet de la file et les empreintes. Ne pas exécuter les essais SQL de volume en production.
 5. **Code ensuite.** Après accord de publication, intégrer la branche dans `main`, refaire `pnpm typecheck`, `pnpm lint`, `pnpm test` et `pnpm build`, puis publier la version validée. Attendre le déploiement Netlify réussi et vérifier la version servie.
-6. Depuis l’accueil, ouvrir Chantiers sur téléphone et ordinateur. Vérifier les trois choix, une entreprise, la note, la suite, le retour d’une fiche, les étapes, une autre liste et une commune. Vérifier en lecture seule que les devis sur plans restent dans « Tout » et qu’un changement de type repart du premier avis. Une seule lecture lourde pour la liste par chargement, `chantiers_ecran` ou `chantiers_page`, sans second appel pour compter. Les lectures de la coque sont indépendantes.
+6. Depuis l’accueil, ouvrir Chantiers sur téléphone et ordinateur. Vérifier les trois choix, une entreprise, la note, la suite, le retour d’une fiche après consultation d’une offre ou d’une lettre, les étapes, une autre liste et une commune. Vérifier en lecture seule que les devis sur plans restent dans « Tout » et qu’un changement de type repart du premier avis. Une seule lecture lourde pour la liste par chargement, `chantiers_ecran` ou `chantiers_page`, sans second appel pour compter. Les lectures de la coque sont indépendantes.
+
+**Charge de la liste**
+
+| Parcours | Avant | Avec le sélecteur |
+|---|---|---|
+| Entrée dans Chantiers, type ou note | 1 | 1 |
+| Ancien lien de départ à une note (`dn`) | 2 | 1 |
+| Changement d’entreprise depuis ce lien avec une position | 3 | 1 |
+| Autres listes | 1 à 5 | 1 |
+| Commune | 1 | 1 |
+
+Le dépliage local d’une étape ne relit pas la base. Au-delà des 300 premières lignes d’une étape, une seule lecture charge la suite. Une liste de nouveaux avis ou une autre liste avance par 50, puis continue par clé après 500. Les compteurs viennent de la même lecture que les lignes. La pastille du menu reste indépendante.
 
 **Retour arrière**
 

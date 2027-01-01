@@ -40,13 +40,14 @@ entreprise, Fermé sans décision, Pas encore à trier.
 
 - Dans **Chantiers**, le choix « Tout », « Appels d’offres » ou « Mises à l’enquête » précède les cinq étapes sur téléphone et ordinateur.
   « Tout » inclut les devis sur plans. Un type choisi s’applique aux étapes, aux autres listes et aux avis d’une commune.
-  Le retour d’une fiche garde ce choix. Changer de type ramène au début de la liste en gardant l’entreprise et la note.
+  Le retour d’une fiche garde ce choix, y compris après consultation d’une offre ou d’une lettre.
+  Changer de type ramène au début de la liste en gardant l’entreprise et la note.
   Quand le type choisi ne donne rien, « Revenir à Tout » rouvre la même liste. Les actions en bloc restent dans « Tout »
   pour éviter d’agir sur des avis masqués.
 - **`RailEtapes`** (page Chantiers) : cinq boutons, un seul pressé (`aria-pressed`), le nombre lu avec l'étape (« Gardé, 10 »,
   « Contacté, aucun »). Test : `src/kit/kit.test.ts`, « étapes : cinq étapes… ».
-- Sous le rail, **Nouveau** n'a qu'une façon de filtrer par note : « Tout », « 4 et 5 », « 3 et plus », chacune avec le
-  nombre d'avis qu'elle montre (`chantiers/en-tete-nouveau.tsx`). La rangée « par entreprise » n'apparaît qu'à partir de
+- Sous le rail, **Nouveau** propose « Toutes les notes », « 4 et 5 » et « 3 et plus ». Chaque choix indique le
+  nombre d’avis qu’il montre pour ce type, y compris les avis sans note (`chantiers/en-tete-nouveau.tsx`). La rangée « par entreprise » n'apparaît qu'à partir de
   640 px : au téléphone, les pastilles d'entreprise du haut font ce travail (`chantiers/par-entreprise.tsx`). Le premier
   chantier se voit sans défiler à 390 × 844.
 - **`ProgressionChantier`** (page d'un chantier) : l'étape en cours porte `aria-current="step"` ; signé : tout est fait ;
