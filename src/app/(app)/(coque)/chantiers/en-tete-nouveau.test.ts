@@ -208,6 +208,10 @@ test("après une clé, l'adresse porte la place du premier avis montré (afficha
 test("« Avis 501 à 550 sur 1 317 »", () => {
   assert.equal(textePlage({ de: 501, a: 550, total: 1317 }).replace(/\s/g, " "), "Avis 501 à 550 sur 1 317");
   assert.equal(textePlage({ de: 1317, a: 1317, total: 1317 }).replace(/\s/g, " "), "Avis 1 317 sur 1 317");
-  // La liste a bougé entre-temps : jamais « sur » un total plus petit que le dernier avis montré.
-  assert.equal(textePlage({ de: 501, a: 550, total: 520 }).replace(/\s/g, " "), "Avis 501 à 550 sur 550");
+  // L'adresse date d'avant une décision : ne jamais gonfler le total réel pour l'accommoder.
+  assert.equal(textePlage({ de: 501, a: 550, total: 520 }), "Liste actualisée · 520 avis");
+  const options = { liste: null, filtres: { type: null, note: null }, entreprise: null, pour: "toutes~0", n: 50, apresCle: "ancienne", positionCle: 501 };
+  const page = { total: 520, apres: 0, lignes: new Array<LigneChantier>(50), suite: false, suiteCle: null };
+  assert.deepEqual(paginationListe(page, options).plage, { de: 471, a: 520, total: 520 });
+  assert.equal(paginationListe({ ...page, suite: true }, options).plage, null);
 });

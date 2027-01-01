@@ -17,6 +17,7 @@ import { Repli } from "@/kit/repli";
 import { pourLeJournal } from "@/lib/journal";
 import { texteDeLecture } from "@/lib/supabase/base-occupee";
 import { aucunDuType, ChoixType, RetourTout } from "./choix-type";
+import { placeApresCle } from "./en-tete-nouveau";
 
 // La liste d'une commune (lot 7a), ouverte depuis Chercher, la recherche rapide ou la Carte : `/chantiers?commune=…&canton=…`.
 // Tous les chantiers de la commune et de son canton pour l'entreprise choisie, sur une étape ou hors des étapes (écartés,
@@ -81,6 +82,7 @@ export async function ListeCommune({
   const nombreTermines = (page?.nombreTermines ?? 0) + (page?.chiffres?.horsRail.clos ?? 0);
   const nombreHorsEtapes = (page?.total ?? 0) - nombreEnCours - nombreTermines;
   const montres = enCours.length + horsEtapes.length + termines.length;
+  const premier = page && apresCle ? placeApresCle(position ? position + 1 : null, montres, page.total, page.suite) : 1;
   const bilan = page && (!type || page.total > 0) ? phraseCommune(page.total, nombreTermines) : null;
   const ligne = (l: LigneChantier) => (
     <LigneSuivi
@@ -114,7 +116,7 @@ export async function ListeCommune({
         {/* La première page aussi dit quelle partie de la commune elle montre. */}
         {page && (apresCle || page.suite) && (
           <p className="mt-1 text-second text-encre-2">
-            {montres > 0 && `${plageCommune(position, montres, page.total)}. `}
+            {montres > 0 && premier !== null && `${plageCommune(premier - 1, montres, page.total)}. `}
             {apresCle && (
               <Link href={adresseType(type)} prefetch={false} className="inline-flex min-h-12 items-center font-bold text-action-texte underline">
                 Revenir au début
@@ -188,7 +190,7 @@ export async function ListeCommune({
           {/* Plus d'avis qu'une page n'en lit : la suite de la même commune (jamais les listes par étape, où elle n'est plus filtrée). */}
           {page.suite && page.suiteCle && (
             <Carte>
-              <LienCarte href={adresseSuiteCommune(commune, canton, lien, page.suiteCle, position + montres, { type, note })} prefetch={false}>
+              <LienCarte href={adresseSuiteCommune(commune, canton, lien, page.suiteCle, premier ? premier - 1 + montres : 0, { type, note })} prefetch={false}>
                 Voir les suivants
               </LienCarte>
             </Carte>

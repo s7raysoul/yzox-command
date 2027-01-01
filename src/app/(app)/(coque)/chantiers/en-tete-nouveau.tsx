@@ -57,11 +57,18 @@ export function lienNouveau(page: PageDemandee, entreprise: string | null) {
   return lienPage(null, page, entreprise);
 }
 
+/** La clé donne le bon départ même si la liste a bougé. Sur la dernière page, le total donne le rang exact. */
+export function placeApresCle(position: number | null, lues: number, total: number, suite: boolean) {
+  if (lues === 0) return null;
+  if (!suite) return total - lues + 1;
+  return position && position + lues - 1 < total ? position : null;
+}
+
 /** « Avis 501 à 550 sur 1 317 » ; un seul avis : « Avis 501 sur 1 317 ». */
 export function textePlage({ de, a, total }: { de: number; a: number; total: number }) {
   const nb = (x: number) => x.toLocaleString("fr-FR");
-  const fin = Math.max(a, de);
-  return fin > de ? `Avis ${nb(de)} à ${nb(fin)} sur ${nb(Math.max(total, fin))}` : `Avis ${nb(de)} sur ${nb(Math.max(total, de))}`;
+  if (de < 1 || a < de || a > total) return `Liste actualisée · ${nb(total)} avis`;
+  return a > de ? `Avis ${nb(de)} à ${nb(a)} sur ${nb(total)}` : `Avis ${nb(de)} sur ${nb(total)}`;
 }
 
 /** Où commencer Nouveau, dit par la note : aux notés 4, 3, à ceux « en dessous » (2), ou aux avis pas encore notés. */
@@ -137,13 +144,13 @@ export function paginationListe(
   },
 ) {
   const lues = page.lignes.length;
-  const debut = apresCle ? positionCle : page.apres + 1;
+  const debut = apresCle ? placeApresCle(positionCle, lues, page.total, page.suite) : page.apres + 1;
   const plage = lues > 0 && debut !== null && (apresCle || page.apres > 0) ? { de: debut, a: debut + lues - 1, total: page.total } : null;
   if (!page.suite) return { plage, suite: null };
 
   const suivante = suiteNouveau({ a: page.apres, apres: apresCle, n, lues, suiteCle: page.suiteCle ?? null });
   const repli = Boolean(suivante.apres) && suivante.apres !== apresCle;
-  const position = repli && debut !== null ? debut + lues : positionCle;
+  const position = debut === null ? null : repli ? debut + lues : positionCle;
   return {
     plage,
     suite: {
