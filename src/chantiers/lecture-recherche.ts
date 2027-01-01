@@ -5,6 +5,7 @@ import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { FAMILLES, LIGNES_MAX, rechercheValable, RECHERCHE_MAX, type ChoixEntreprises, type Famille, type ResultatRecherche } from "./lecture";
 import { chantierEcrit } from "@/quotes/chantier-ecrit";
 import { lireChiffres, lireLigne, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
+import type { TypeChantier } from "./type-chantier";
 
 // Lectures de la migration 20261117300000 (lot 7a) : la recherche par entreprise (recherche_generale avec p_companies, la
 // commune et le total de chaque famille), plusieurs chantiers d'un coup (chantiers_page p_cles) et la liste d'une commune
@@ -178,6 +179,7 @@ export async function lireCommune(
     entreprises,
     commune,
     canton,
+    type,
     liste = null,
     limite = 300,
     apres = 0,
@@ -187,6 +189,7 @@ export async function lireCommune(
     entreprises?: ChoixEntreprises;
     commune: string;
     canton: string;
+    type?: TypeChantier;
     liste?: Liste | null;
     limite?: number;
     apres?: number;
@@ -202,13 +205,14 @@ export async function lireCommune(
     p_companies: companies(entreprises),
     p_commune: commune,
     p_canton: canton,
+    ...(type ? { p_sorte: type } : {}),
     p_liste: liste ?? undefined,
     p_limite: parPage,
     p_apres: depart,
     p_chiffres: chiffres,
     ...(apresCle ? { p_apres_cle: apresCle } : {}),
   });
-  if (error) throw erreurDeLecture("Lecture de la commune impossible", error);
+  if (error) throw erreurDeLecture("Lecture de la commune impossible", error, { cleRefusee: Boolean(apresCle) && error.code === "22023" });
   const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown; commune?: unknown; chiffres?: unknown };
   const c = (page.commune ?? {}) as { chantiers?: unknown; termines?: unknown };
   if (

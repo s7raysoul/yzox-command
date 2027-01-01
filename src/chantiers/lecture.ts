@@ -4,6 +4,7 @@ import type { Database } from "@/lib/database.types";
 import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { todayZurich } from "@/lib/format";
 import { lireChiffres, lireLigne, lireLignes, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
+import type { TypeChantier } from "./type-chantier";
 
 // Lectures du rail des chantiers, des nombres du jour et de la recherche générale (fonctions SQL de la migration
 // 20261115100000_rail_des_chantiers.sql). Les pages de la v4.0 lisent par ici : elles n'écrivent pas de SQL. Chaque lecture
@@ -55,16 +56,15 @@ export async function lirePage(client: Client, options: OptionsPage = {}): Promi
   return (await lirePageEtNombres(client, options)).page;
 }
 
-type OptionsPage = { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number; apresCle?: string | null; noteMin?: number | null };
+type OptionsPage = { entreprises?: ChoixEntreprises; liste?: Liste | null; type?: TypeChantier; limite?: number; apres?: number; apresCle?: string | null; noteMin?: number | null };
 
 /**
  * lirePage, avec les nombres du jour tels que la base les rend (`chiffres` de chantiers_page) : exactement ce que rend
- * chantiers_chiffres pour les mêmes entreprises et la même note minimale (la fonction de la base n'est que chantiers_page sans
- * ligne). Qui a lu une page n'a donc pas à relire les nombres.
+ * chantiers_chiffres en « Tout ». Sur un type, les nombres sont ceux du même ensemble filtré que les lignes, avant la limite.
  */
 async function lirePageEtNombres(
   client: Client,
-  { entreprises, liste = null, limite = LIGNES_PAR_PAGE, apres = 0, apresCle = null, noteMin = null }: OptionsPage = {},
+  { entreprises, liste = null, type, limite = LIGNES_PAR_PAGE, apres = 0, apresCle = null, noteMin = null }: OptionsPage = {},
 ): Promise<{ page: PageChantiers; chiffresBruts: unknown }> {
   const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
   // Après une clé : la position n'est plus un nombre (p_apres et p_apres_cle ne vont pas ensemble).
@@ -72,6 +72,7 @@ async function lirePageEtNombres(
   const { data, error } = await client.rpc("chantiers_page", {
     p_companies: companies(entreprises),
     p_liste: liste ?? undefined,
+    ...(type ? { p_sorte: type } : {}),
     p_limite: parPage,
     p_apres: depart,
     // Lot 13 : Nouveau sans les avis notés sous ce seuil (un avis sans note reste) ; null : tout.
@@ -211,7 +212,7 @@ async function lireNombresParEntreprise(client: Client): Promise<unknown> {
 /** Durée du cache des nombres par entreprise : ils se relisent au plus une fois par minute (par serveur). */
 export const PAR_ENTREPRISE_CACHE_MS = 60_000;
 
-const parEntrepriseEnCache = new Map<string, { jour: string; expire: number; valeur: Promise<unknown> }>();
+const parEntrepriseEnCache = new Map<TypeChantier, { jour: string; expire: number; valeur: Promise<unknown> }>();
 
 /**
  * Les nombres de chaque entreprise, gardés une minute (19.11.2026). La rangée « Par entreprise » et les boutons du geste en
@@ -221,15 +222,15 @@ const parEntrepriseEnCache = new Map<string, { jour: string; expire: number; val
  * (des comptes d'avis par entreprise et par note), sans nom, titre ni rien qui dépende de la personne connectée. Il ne se
  * remplit qu'avec une lecture faite par un membre de l'équipe (un profil, comme is_team_member() dans la base) : la lecture
  * d'un compte connecté qui n'en est pas un (RLS : il ne voit rien) n'est ni gardée ni servie depuis le cache. Il change avec
- * le jour à Zurich, et une lecture manquée n'est pas gardée (la suivante réessaie). `cle` : une entrée par jeu de paramètres
- * de la lecture (l'écran n'en passe aucun aujourd'hui).
+ * le jour à Zurich, et une lecture manquée n'est pas gardée (la suivante réessaie). Aujourd'hui et la lecture d'avant ne
+ * lisent que les nombres de « Tout ». Seul chantiers_ecran peut remplir les entrées propres à chaque type d'avis.
  */
-export function lireNombresParEntrepriseEnCache(client: Client, { membre, maintenant = new Date(), cle = "" }: { membre: boolean; maintenant?: Date; cle?: string }): Promise<unknown> {
+export function lireNombresParEntrepriseEnCache(client: Client, { membre, maintenant = new Date() }: { membre: boolean; maintenant?: Date }): Promise<unknown> {
   if (!membre) return lireNombresParEntreprise(client);
-  const garde = nombresParEntrepriseGardes({ maintenant, cle });
+  const garde = nombresParEntrepriseGardes({ maintenant });
   if (garde) return garde;
   const valeur = lireNombresParEntreprise(client);
-  garderNombresParEntreprise(valeur, { maintenant, cle });
+  garderNombresParEntreprise(valeur, { maintenant });
   return valeur;
 }
 
@@ -237,8 +238,8 @@ export function lireNombresParEntrepriseEnCache(client: Client, { membre, mainte
  * Les nombres par entreprise gardés et encore valables (même jour à Zurich, moins d'une minute), sans rien lire ; null : rien
  * de gardé. À ne servir qu'à un membre de l'équipe (voir lireNombresParEntrepriseEnCache).
  */
-export function nombresParEntrepriseGardes({ maintenant = new Date(), cle = "" }: { maintenant?: Date; cle?: string } = {}): Promise<unknown> | null {
-  const garde = parEntrepriseEnCache.get(cle);
+export function nombresParEntrepriseGardes({ maintenant = new Date(), type = null }: { maintenant?: Date; type?: TypeChantier } = {}): Promise<unknown> | null {
+  const garde = parEntrepriseEnCache.get(type);
   return garde && garde.jour === todayZurich(maintenant) && garde.expire > maintenant.getTime() ? garde.valeur : null;
 }
 
@@ -247,11 +248,11 @@ export function nombresParEntrepriseGardes({ maintenant = new Date(), cle = "" }
  * les mêmes rendus par la lecture de l'écran Chantiers (chantiers_ecran, p_par_entreprise). Une lecture manquée n'est pas
  * gardée (la suivante réessaie).
  */
-export function garderNombresParEntreprise(valeur: Promise<unknown>, { maintenant = new Date(), cle = "" }: { maintenant?: Date; cle?: string } = {}) {
+export function garderNombresParEntreprise(valeur: Promise<unknown>, { maintenant = new Date(), type = null }: { maintenant?: Date; type?: TypeChantier } = {}) {
   const entree = { jour: todayZurich(maintenant), expire: maintenant.getTime() + PAR_ENTREPRISE_CACHE_MS, valeur };
-  parEntrepriseEnCache.set(cle, entree);
+  parEntrepriseEnCache.set(type, entree);
   valeur.catch(() => {
-    if (parEntrepriseEnCache.get(cle) === entree) parEntrepriseEnCache.delete(cle);
+    if (parEntrepriseEnCache.get(type) === entree) parEntrepriseEnCache.delete(type);
   });
 }
 

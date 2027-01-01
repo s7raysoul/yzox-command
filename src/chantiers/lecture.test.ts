@@ -77,6 +77,22 @@ const CHIFFRES = {
   hors_rail: { perdu: 0, delai_passe: 0, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 0, hors_metier: 0, clos: 0, reserve: 0 },
 };
 
+test("les autres listes demandent le type et la suite à la base dans une seule lecture", async () => {
+  const { client, appels } = fauxClient({
+    data: { jour: "2027-01-01", chiffres: { ...CHIFFRES, hors_rail: { ...CHIFFRES.hors_rail, ecarte: 501 } }, total: 501, suite: false, lignes: [
+      { ...LIGNE, cle: "p:" + LIGNE.quote_id, project_id: LIGNE.quote_id, quote_id: null, sorte: "enquete", etape: null, hors_rail: "ecarte", listes: ["ecarte"] },
+    ] },
+    error: null,
+  });
+  const page = await lirePage(client, { entreprises: LIGNE.company_ids, liste: "ecarte", type: "enquete", apresCle: "k500", limite: 50 });
+  assert.deepEqual(appels, [{ fn: "chantiers_page", args: {
+    p_liste: "ecarte", p_companies: LIGNE.company_ids, p_limite: 50, p_sorte: "enquete", p_apres: 0, p_apres_cle: "k500", p_note_min: undefined,
+  } }]);
+  assert.equal(page.total, 501);
+  assert.equal(page.chiffres.horsRail.ecarte, page.total);
+  assert.equal(page.lignes.length, 1);
+});
+
 test("lirePage : une lecture donne les nombres et les lignes de la liste", async () => {
   const { client, appels } = fauxClient({
     data: { jour: "2026-11-15", chiffres: CHIFFRES, liste: "devis_a_completer", total: 1, apres: 0, suite: false, lignes: [LIGNE] },

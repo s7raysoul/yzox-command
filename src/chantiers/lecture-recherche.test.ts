@@ -7,7 +7,7 @@ import { chercherPour, lireChantiers, lireCommune, rangerResultats } from "./lec
 // Lectures de la migration 20261117300000 : la recherche par entreprise avec ses totaux, plusieurs chantiers d'un coup, la
 // liste d'une commune. Faux client : chaque appel rend la réponse suivante, et l'appel est noté.
 
-function fauxClient(reponses: { data: unknown; error: { message: string } | null }[]) {
+function fauxClient(reponses: { data: unknown; error: { message: string; code?: string } | null }[]) {
   const appels: { fn: string; args: Record<string, unknown> }[] = [];
   const client = {
     rpc(fn: string, args: Record<string, unknown>) {
@@ -148,6 +148,23 @@ test("la liste d'une commune : la commune et le canton ensemble, le total, les a
     { data: { jour: "2026-11-17", total: 3, suite: false, lignes: [ligne(P1, "nouveau")], commune: { chantiers: 3 } }, error: null },
   ]);
   await assert.rejects(lireCommune(coupee.client, { commune: "Cressier", canton: "NE" }), /coupée/);
+});
+
+test("la commune garde le type pour la suite et distingue une ancienne clé d'une panne", async () => {
+  const { client, appels } = fauxClient([
+    { data: { jour: "2027-01-01", total: 51, suite: false, lignes: [ligne(P2, "garde")], commune: { chantiers: 51, termines: 0 } }, error: null },
+    { data: null, error: { message: "clé d'une autre liste", code: "22023" } },
+    { data: null, error: { message: "base occupée", code: "YZ503" } },
+  ]);
+  const options = { entreprises: [E1], type: "enquete", commune: "Cressier", canton: "NE", limite: 50, apresCle: "k1" } as const;
+  const page = await lireCommune(client, options);
+  assert.equal(page.total, 51);
+  assert.equal(page.lignes.length, 1);
+  assert.equal(appels.length, 1);
+  assert.equal(appels[0].args.p_sorte, "enquete");
+  assert.equal(appels[0].args.p_apres_cle, "k1");
+  await assert.rejects(lireCommune(client, options), { cleRefusee: true, code: "22023" });
+  await assert.rejects(lireCommune(client, options), { cleRefusee: false, code: "YZ503" });
 });
 
 test("la liste d'une commune montre tout : les avis terminés sans décision viennent à part, comptés par la base", async () => {

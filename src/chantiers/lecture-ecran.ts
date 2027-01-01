@@ -20,6 +20,7 @@ import {
   type PageChantiers,
 } from "./lecture";
 import { lireChiffres, type ChiffresDuJour } from "./rail";
+import type { TypeChantier } from "./type-chantier";
 
 // L'écran Chantiers en une seule lecture (fonction SQL chantiers_ecran, migration 20261122100000) : son premier affichage
 // lisait Nouveau avec les nombres du jour, puis chaque étape de Gardé à Signé qui n'est pas vide, les nombres sans filtre (avec
@@ -42,6 +43,9 @@ export const LIGNES_PAR_ETAPE = 300;
 /** Les réglages de la lecture de l'écran (ceux de lancerChantiers, plus les nombres par entreprise). */
 export type OptionsEcran = {
   entreprises?: ChoixEntreprises;
+  type?: TypeChantier;
+  /** Ancien lien « notés 4 » : la base trouve le départ sur le même ensemble que la page. */
+  departNote?: 4 | 3 | 2 | "sans" | null;
   /** Lignes de Nouveau (0 : seulement les nombres, sur une autre étape). */
   limite?: number;
   apres?: number;
@@ -77,11 +81,11 @@ function demandeParEntreprise({ parEntreprise, entreprises }: OptionsEcran) {
   return Boolean(parEntreprise) && !(entreprises && entreprises.length > 0);
 }
 
-function reglages({ limite = 50, apres = 0, apresCle = null }: OptionsEcran) {
+function reglages({ limite = 50, apres = 0, apresCle = null, departNote }: OptionsEcran) {
   const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
   // Après une clé : la position n'est plus un nombre (p_apres et p_apres_cle ne vont pas ensemble), comme lirePage.
   const depart = apresCle ? 0 : Math.max(0, Math.floor(apres));
-  return { parPage, depart, apresCle: apresCle ?? null };
+  return { parPage, depart, apresCle, departNote: apresCle || depart > 0 ? null : departNote };
 }
 
 /**
@@ -99,8 +103,13 @@ function champ(data: unknown, cle: string): unknown {
 }
 
 function nouveauDeLaReponse(data: unknown, options: OptionsEcran): PageChantiers {
-  const { parPage, depart, apresCle } = reglages(options);
-  return pageDeLaReponse(champ(data, "nouveau"), { liste: "nouveau", parPage, depart, apresCle }).page;
+  const { parPage, depart, apresCle, departNote } = reglages(options);
+  const nouveau = champ(data, "nouveau");
+  const position = departNote ? champ(nouveau, "apres") : depart;
+  if (typeof position !== "number" || !Number.isSafeInteger(position) || position < 0) {
+    throw new Error("Lecture des chantiers impossible : position de départ manquante.");
+  }
+  return pageDeLaReponse(nouveau, { liste: "nouveau", parPage, depart: position, apresCle }).page;
 }
 
 function sansFiltreDeLaReponse(data: unknown, { noteMin = null }: OptionsEcran): ChiffresDuJour | null {
@@ -139,14 +148,16 @@ export function ecranAbsent(erreur: unknown): boolean {
  * cleRefusee : une clé de suite refusée, 22023, comme lirePage).
  */
 async function appelerEcran(client: Client, options: OptionsEcran): Promise<unknown> {
-  const { parPage, depart, apresCle } = reglages(options);
-  const { entreprises, noteMin = null } = options;
+  const { parPage, depart, apresCle, departNote } = reglages(options);
+  const { entreprises, type, noteMin = null } = options;
   const choix = entreprises && entreprises.length > 0 ? [...entreprises] : undefined;
   const { data, error } = await client.rpc("chantiers_ecran", {
     p_companies: choix,
     p_limite: parPage,
     p_apres: depart,
     p_note_min: noteMin ?? undefined,
+    ...(type ? { p_sorte: type } : {}),
+    ...(departNote ? { p_depart_note: String(departNote) } : {}),
     ...(apresCle ? { p_apres_cle: apresCle } : {}),
     p_limite_etapes: LIGNES_PAR_ETAPE,
     p_par_entreprise: demandeParEntreprise(options),
@@ -186,9 +197,12 @@ function tenue<T>(promesse: Promise<T>): Promise<T> {
  */
 export function lancerEcranChantiers(client: Client, options: OptionsEcran): LecturesEcran {
   const brute = tenue(appelerEcran(client, options));
+  // Les anciennes lectures ne savent ni filtrer par type ni trouver le départ par note en une fois.
+  // Si la migration manque, signaler l'échec plutôt que montrer les chiffres ou les lignes de « Tout ».
+  const repliPossible = (erreur: unknown) => !options.type && !options.departNote && ecranAbsent(erreur);
   let avant: { chantiers: LecturesChantiers; sansFiltre: Promise<ChiffresDuJour | null> } | null = null;
   const secours = (erreur: unknown) => {
-    if (!ecranAbsent(erreur)) return null;
+    if (!repliPossible(erreur)) return null;
     if (!avant) {
       console.error("Chantiers : la base ne connaît pas la fonction chantiers_ecran, l'écran lit ses lectures d'avant", pourLeJournal(erreur));
       const { entreprises, limite, apres, apresCle, noteMin } = options;
@@ -214,11 +228,11 @@ export function lancerEcranChantiers(client: Client, options: OptionsEcran): Lec
     parEntreprise: brute.then(
       (d): ParEntrepriseLu => (demandeParEntreprise(options) ? { etat: "lu", valeur: champ(d, "par_entreprise") ?? null } : { etat: "a_lire" }),
       // La base sans la fonction : à lire à part, comme avant ; toute autre panne : rien n'est relu derrière elle.
-      (erreur: unknown): ParEntrepriseLu => (ecranAbsent(erreur) ? { etat: "a_lire" } : { etat: "manque" }),
+      (erreur: unknown): ParEntrepriseLu => (repliPossible(erreur) ? { etat: "a_lire" } : { etat: "manque" }),
     ),
     repli: brute.then(
       () => false,
-      (erreur: unknown) => ecranAbsent(erreur),
+      repliPossible,
     ),
   };
 }
@@ -236,12 +250,12 @@ export function lancerEcranChantiers(client: Client, options: OptionsEcran): Lec
 export async function nouveauParEntrepriseDeLEcran(
   client: Client,
   ids: readonly string[],
-  { membre, deLEcran, gardes }: { membre: boolean; deLEcran: Promise<ParEntrepriseLu>; gardes: Promise<unknown> | null },
+  { membre, deLEcran, gardes, type }: { membre: boolean; deLEcran: Promise<ParEntrepriseLu>; gardes: Promise<unknown> | null; type?: TypeChantier },
 ): Promise<NouveauDUneEntreprise[]> {
   const lu = await deLEcran;
   if (lu.etat === "manque") return [];
   if (lu.etat === "lu") {
-    if (membre && lu.valeur !== null) garderNombresParEntreprise(Promise.resolve(lu.valeur));
+    if (membre && lu.valeur !== null) garderNombresParEntreprise(Promise.resolve(lu.valeur), { type });
     return nouveauParEntreprise(lu.valeur, ids);
   }
   if (membre && gardes) {
@@ -252,5 +266,7 @@ export async function nouveauParEntrepriseDeLEcran(
       return [];
     }
   }
+  // La lecture de secours ne sait compter que « Tout ».
+  if (type) return [];
   return enDernier(() => lireNouveauParEntreprise(client, ids, { membre }));
 }

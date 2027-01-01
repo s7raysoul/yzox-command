@@ -117,7 +117,8 @@ function client(mode: Mode) {
         if (mode === "panne") return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
         if (mode === "occupee") return { data: null, error: { code: "YZ503", message: "Base occupee : la lecture n'a pas pu passer dans la file commune." } };
         if (mode === "cle_refusee") return { data: null, error: { code: "22023", message: "chantiers_page : clé de suite illisible" } };
-        return { data: reponse({ noteMin: args.p_note_min !== undefined, parEntreprise: args.p_par_entreprise === true, limite: Number(args.p_limite), apres: Number(args.p_apres) }), error: null };
+        const apres = args.p_depart_note === "4" ? CHIFFRES.nouveau_par_note["5"] : Number(args.p_apres);
+        return { data: reponse({ noteMin: args.p_note_min !== undefined, parEntreprise: args.p_par_entreprise === true, limite: Number(args.p_limite), apres }), error: null };
       }
       if (fn === "chantiers_page") return { data: page(String(args.p_liste), args.p_chiffres !== false, Number(args.p_limite), Number(args.p_apres ?? 0)), error: null };
       if (fn === "chantiers_chiffres") return { data: SANS_FILTRE, error: null };
@@ -141,6 +142,60 @@ async function avecJournal<T>(f: () => Promise<T>): Promise<{ rendu: T; journal:
 }
 
 afterEach(() => viderCacheParEntreprise());
+
+test("le type, l'entreprise, la note et la suite sont dans le seul appel de l'écran", async () => {
+  const { client: c, appels } = client("repond");
+  const lu = lancerEcranChantiers(c, { entreprises: [E1], type: "appel_offres", noteMin: 3, limite: 100, apresCle: "k0" });
+  const [nouveau, suite, sansNote] = await Promise.all([lu.nouveau, lu.page, lu.sansFiltre]);
+  assert.equal(nouveau.lignes.length, 100);
+  assert.equal(suite.lignes.length, 102);
+  assert.equal(sansNote?.etapes.nouveau, 1300);
+  assert.deepEqual(appels, [{
+    fn: "chantiers_ecran",
+    args: { p_companies: [E1], p_sorte: "appel_offres", p_note_min: 3, p_limite: 100, p_apres: 0, p_apres_cle: "k0", p_limite_etapes: 300, p_par_entreprise: false, p_decomptes: false },
+  }]);
+});
+
+test("le départ par note vient de la page filtrée, sans relire les compteurs", async () => {
+  const { client: c, appels } = client("repond");
+  const lu = lancerEcranChantiers(c, { type: "appel_offres", departNote: 4, limite: 120 });
+  assert.equal((await lu.nouveau).apres, 7);
+  assert.equal((await lu.nouveau).lignes.length, 113);
+  assert.equal(appels.length, 1);
+  assert.equal(appels[0].args.p_depart_note, "4");
+  assert.equal(appels[0].args.p_apres, 0);
+  assert.throws(() => ecranDeLaReponse({ ...reponse(), nouveau: { ...reponse().nouveau, apres: -1 } }, { departNote: "sans" }), /position/);
+});
+
+test("les nombres par entreprise de chaque type et de Tout restent séparés, sans lecture supplémentaire", async () => {
+  const { client: c, appels } = client("repond");
+  const cas = [[null, 7], ["appel_offres", 2], ["enquete", 5]] as const;
+  for (const [type, cinq] of cas) {
+    assert.equal(nombresParEntrepriseGardes({ type }), null);
+    const valeur = { [E1]: { ...CHIFFRES, nouveau_par_note: { ...CHIFFRES.nouveau_par_note, "5": cinq } } };
+    await nouveauParEntrepriseDeLEcran(c, [E1], { type, membre: true, deLEcran: Promise.resolve({ etat: "lu", valeur }), gardes: null });
+  }
+  for (const [type, cinq] of cas) {
+    const gardes = nombresParEntrepriseGardes({ type });
+    const options = { type, deLEcran: Promise.resolve({ etat: "a_lire" } as const), gardes };
+    assert.equal((await nouveauParEntrepriseDeLEcran(c, [E1], { ...options, membre: true }))[0].cinq, cinq);
+    if (type) assert.deepEqual(await nouveauParEntrepriseDeLEcran(c, [E1], { ...options, membre: false }), []);
+  }
+  assert.equal(appels.length, 0);
+});
+
+test("une ancienne base ne doit jamais remplacer une liste filtrée par Tout", async () => {
+  for (const options of [{ type: "enquete" }, { type: "appel_offres" }, { departNote: 4 }] as const) {
+    const { client: c, appels } = client("absente");
+    const lu = lancerEcranChantiers(c, { ...options, noteMin: 4, parEntreprise: true });
+    await assert.rejects(lu.nouveau, { code: "PGRST202" });
+    await assert.rejects(lu.page);
+    await assert.rejects(lu.sansFiltre);
+    assert.deepEqual(await lu.parEntreprise, { etat: "manque" });
+    assert.equal(await lu.repli, false);
+    assert.deepEqual(appels.map((appel) => appel.fn), ["chantiers_ecran"]);
+  }
+});
 
 test("Chantiers en UNE lecture : Nouveau, les nombres, Gardé à Signé et les nombres sans filtre en sont tirés", async () => {
   const { client: c, appels } = client("repond");
