@@ -231,6 +231,12 @@ Dans « Tout » à l’étape Devis, le tableau par état contient déjà les de
 
 Le dépliage local d’une étape ne relit pas la base. Au-delà des 300 premières lignes d’une étape, une seule lecture charge la suite. Une liste de nouveaux avis ou une autre liste avance par 50, puis continue par clé après 500. Les compteurs et le rang du premier avis après une clé viennent de la même lecture que les lignes. La pastille du menu reste indépendante.
 
+**Vérifications locales du 1er janvier 2027**
+
+Depuis l’accueil de la version compilée, les trois choix ont été vérifiés à 320, 390 et 1 440 pixels de large. Avec 1 052 annonces d’essai ajoutées aux avis locaux, une entreprise avait 627 avis dans Nouveau, dont 518 appels d’offres et 109 enquêtes. La note « 4 et 5 » en laissait respectivement 222 et 47. L’ordre, les suites, le retour depuis une fiche et les totaux après retrait d’un avis ont été vérifiés. Les essais ont été effacés.
+
+Sur une copie isolée de la base locale, `supabase migration up` a ajouté uniquement `20270101100000` aux 134 versions de départ. Les essais `type_chantiers`, `notes_en_table` et `file_commune` ont réussi. Après deux passages de l’inverse, les empreintes des 134 entrées d’historique, des 262 fonctions du schéma `public` et des données contrôlées étaient identiques à celles du départ.
+
 **Retour arrière**
 
 1. Restaurer d’abord le déploiement Netlify relevé à l’étape 1. Annuler aussi le changement dans le code publié pour éviter sa réapparition à la prochaine publication. L’ancienne application peut garder la nouvelle base.
