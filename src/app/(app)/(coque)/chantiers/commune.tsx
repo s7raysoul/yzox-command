@@ -84,7 +84,7 @@ export async function ListeCommune({
       objet={titreAffiche(l)}
       etat={{ texte: titreEtat(l, noms(l.entreprises)), ton: l.etape === "signe" ? "pret" : "neutre" }}
       // Le retour du chantier revient ici (arrière dans l'historique) ; sans historique, à la liste de son étape.
-      href={lienChantier(l, DEPUIS_COMMUNE, lien)}
+      href={lienChantier(l, DEPUIS_COMMUNE, lien, { type, note })}
     />
   );
 
@@ -172,7 +172,7 @@ export async function ListeCommune({
                   canton={l.canton}
                   objet={titreAffiche(l)}
                   etat={{ texte: motTermineLe(l, page.jour), ton: "neutre" }}
-                  href={lienChantier(l, DEPUIS_COMMUNE, lien)}
+                  href={lienChantier(l, DEPUIS_COMMUNE, lien, { type, note })}
                 />
               ))}
             </Repli>

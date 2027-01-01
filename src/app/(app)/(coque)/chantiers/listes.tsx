@@ -22,7 +22,8 @@ import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
 import { RailEtapes } from "@/kit/etapes";
 import { useDepliee } from "@/kit/memoire-liste";
 import { useDecisions } from "../../_decisions/decisions";
-import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
+import type { FiltresChantiers } from "@/chantiers/type-chantier";
+import { useEntrepriseDuLien, useFiltresDuLien } from "@/kit/entreprise-du-lien";
 import { ResumeNotes } from "@/kit/notes";
 import type { Reprise } from "../../_decisions/reprise";
 import { LignesADecider } from "../_aujourdhui/a-trier";
@@ -49,13 +50,14 @@ export function proprietesSuivi(
   depuis: string,
   envoi: EtatsEnvoi[string] | null = null,
   entreprise: string | null = null,
+  filtres: Partial<FiltresChantiers> = {},
 ): LigneSuiviProps {
   const commun = {
     lieu: nomLigne(l),
     canton: l.sorte === "devis_plans" ? null : l.canton,
     objet: titreAffiche(l),
     entreprises: noms || null,
-    href: lienChantier(l, depuis, entreprise),
+    href: lienChantier(l, depuis, entreprise, filtres),
   };
   switch (etape) {
     case "garde":
@@ -66,7 +68,7 @@ export function proprietesSuivi(
       // Une offre réservée dont l'envoi n'a jamais été confirmé : on le dit, plutôt que « Lettre envoyée ».
       // Une offre réservée pas encore confirmée : « Envoi en cours… » (neutre), puis « Envoi non confirmé » (orangé).
       if (envoi) return { ...commun, etat: { texte: texteEnvoi(envoi)!, ton: envoi === "non_confirme" ? "presse" : "neutre" } };
-      return { ...commun, objet: c.parti, etat: c.relance };
+      return { ...commun, objet: filtres.type ? commun.objet : c.parti, etat: c.relance };
     }
     case "devis":
     case "signe": {
@@ -75,6 +77,8 @@ export function proprietesSuivi(
       // En Signé, le montant gagné de la ligne (signe_ht) ; sinon celui du devis (montantDeLaLigne : jamais les deux additionnés).
       const montant = montantDeLaLigne(ld);
       const etat = etatDevis(ld, jour);
+      // Sous un type, c'est l'avis qui est compté. Son devis ou sa lettre reste accessible depuis la fiche.
+      if (filtres.type && l.projectId) return { ...commun, etat };
       // Le lieu (sans canton, comme partout), puis « Devis n° … », puis le client sur sa ligne (nomDevis, lignesDevis).
       // La ligne ouvre le devis lui-même (lot 5) ; une offre déposée (sans devis) ouvre son chantier.
       // Sans devis (offre déposée ou gagnée, lettre signée) : l'objet du chantier, pas un « Devis » qui n'existe pas (lot 8).
@@ -156,11 +160,12 @@ export function ListeDevis({ jour, devis, offres, nombres = null }: { jour: stri
 export function ListeOffresDeposees({ jour, offres }: { jour: string; offres: LigneChantier[] }) {
   const { noms } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
+  const filtres = useFiltresDuLien();
   if (offres.length === 0) return null;
   return (
     <Carte titre="Offres déposées" compteur={offres.length} className="xl:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {offres.map((l) => (
-        <LigneSuivi key={l.cle} {...proprietesSuivi(l, "devis", jour, noms(l.entreprises), "chantiers:devis", null, lienEntreprise)} />
+        <LigneSuivi key={l.cle} {...proprietesSuivi(l, "devis", jour, noms(l.entreprises), "chantiers:devis", null, lienEntreprise, filtres)} />
       ))}
     </Carte>
   );
@@ -236,6 +241,8 @@ export function TableauDevis({ jour, devis }: { jour: string; devis: DevisParEta
 /** Lignes d'une étape suivie (Gardé à Signé), par paquets de 20. */
 export function LignesSuivies({
   etape,
+  origine,
+  suiteEtape,
   jour,
   lignes,
   surTuile = false,
@@ -246,6 +253,9 @@ export function LignesSuivies({
   tenir = true,
 }: {
   etape: Etape;
+  origine?: AutreListe;
+  /** Après le dernier paquet de cette page, reprendre sur la clé de l'étape. */
+  suiteEtape?: string | null;
   jour: string;
   lignes: LigneChantier[];
   surTuile?: boolean;
@@ -266,6 +276,7 @@ export function LignesSuivies({
 }) {
   const { noms, tenues: toutesTenues } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
+  const filtres = useFiltresDuLien();
   const tenues = tenir ? toutesTenues : new Set<string>();
   // Dépliée comme on l'a laissée quand on revient à la liste par l'historique (kit/memoire-liste.ts).
   const [montrees, voirLaSuite] = useDepliee(`${etape}${surTuile ? ":colonne" : ""}`, PAQUET);
@@ -290,7 +301,7 @@ export function LignesSuivies({
       {visibles.slice(0, montrees).map((l) => (
         <LigneSuivi
           key={l.cle}
-          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, l.projectId ? (envois[l.projectId] ?? null) : null, lienEntreprise)}
+          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${origine ?? etape}`, l.projectId ? (envois[l.projectId] ?? null) : null, lienEntreprise, filtres)}
           surTuile={surTuile}
         />
       ))}
@@ -298,6 +309,11 @@ export function LignesSuivies({
         <BoutonCarte onClick={voirLaSuite} className={surTuile ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}>
           {texteSuite(reste)}
         </BoutonCarte>
+      )}
+      {reste === 0 && suiteEtape && (
+        <LienCarte href={suiteEtape} prefetch={false} className={surTuile ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}>
+          Voir la suite
+        </LienCarte>
       )}
     </>
   );
@@ -517,6 +533,7 @@ export function LignesAutres({
 }) {
   const { noms, reprendre, reprise, erreurDe } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
+  const filtres = useFiltresDuLien();
   return lignes.map((l) => {
     const aReprendre = l.projectId ? reprises[l.projectId] : undefined;
     const rendre = l.sorte === "appel_offres" ? aRendre(l, jour) : null;
@@ -543,7 +560,7 @@ export function LignesAutres({
         etat={etat}
         // Fermés sans décision : la meilleure note (« Chauffage 5/5 »), pas les noms de toutes les entreprises sur chaque ligne.
         entreprises={liste === "clos" && l.notes.length > 0 ? <ResumeNotes notes={l.notes} max={1} /> : noms(l.entreprises) || null}
-        href={lienChantier(l, `chantiers:${liste}`, lienEntreprise)}
+        href={lienChantier(l, `chantiers:${liste}`, lienEntreprise, filtres)}
         erreur={erreurDe(l.cle)}
         action={
           aReprendre ? (

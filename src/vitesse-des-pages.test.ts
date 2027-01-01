@@ -21,7 +21,7 @@ test("page d'un devis : le journal des envois et le rappel partent avec les autr
 
 test("Chantiers : la lecture des devis (étape Devis) part avec les listes ; les envois en suspens et les entreprises des lettres ensemble", () => {
   const page = lire("src/app/(app)/(coque)/chantiers/page.tsx");
-  const devis = page.indexOf("const devisPromesse = !autre && etape === \"devis\" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);");
+  const devis = page.indexOf("const devisPromesse = !type && !autre && !suiteEtape && etape === \"devis\" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);");
   const listes = page.indexOf("const luBrut = await");
   assert.ok(devis > 0 && devis < listes, "lancée avant d'attendre les listes");
   assert.match(page, /devisPromesse\.catch\(\(\) => undefined\);/);

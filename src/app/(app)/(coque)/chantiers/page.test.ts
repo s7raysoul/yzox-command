@@ -35,17 +35,20 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
     liasse_regle: null, tri: "un_par_un", listes: ["nouveau"], note_tri: 4, entreprises_chantier: [{ id: E1, active: true, cochee: true, objet: false }],
   } as LigneBrute);
   const offre = { ...avis, etape: "devis", sousEtat: "offre_deposee", listes: ["devis"] };
+  let params = new URLSearchParams();
+  let sousLaNote = false;
   remplacer("next/navigation", {
-    useRouter: () => ({}), useSearchParams: () => new URLSearchParams(), usePathname: () => "/chantiers",
+    useRouter: () => ({}), useSearchParams: () => params, usePathname: () => "/chantiers",
     redirect: (destination: string) => { throw Object.assign(new Error("Redirection"), { destination }); },
   });
   remplacer("@/lib/auth", { requireUser: async () => ({ supabase: {}, user: { id: E1 } }), getProfile: async () => ({}) });
   remplacer("@/companies/choix-serveur", { getChoix: async () => null, getLectureEntreprises: async () => ({ lu: true, actives }) });
   let erreur: Error | null = null;
   remplacer("@/chantiers/lecture", {
-    lirePage: async (_: unknown, options: unknown) => {
+    lirePage: async (_: unknown, options: { liste: string }) => {
       appels.push(["liste", options]);
       if (erreur) throw erreur;
+      if (options.liste === "devis") return { ...page, lignes: [offre], total: 301 };
       return page;
     },
     nombresParEntrepriseGardes: (options: unknown) => { appels.push(["cache", options]); return null; },
@@ -59,7 +62,7 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
       return {
         nouveau: Promise.resolve(nouveau),
         page: Promise.resolve({ ...page, lignes: avecOffres ? [...nouveau.lignes, offre] : [] }),
-        sansFiltre: Promise.resolve(null),
+        sansFiltre: Promise.resolve(sousLaNote ? { ...chiffres, etapes: { ...etapes, nouveau: 2 }, nouveauxDuMatin: 2 } : null),
       };
     },
     nouveauParEntrepriseDeLEcran: async (_: unknown, ids: string[], options: { type: string | null }) => {
@@ -77,6 +80,7 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   const chantiers: typeof import("./page").default = charger("./page").default;
   async function rendu(recherche: Record<string, string>) {
     appels.length = 0;
+    params = new URLSearchParams(recherche);
     const element = await chantiers({ searchParams: Promise.resolve(recherche) });
     const flux = await renderToReadableStream(createElement(MessagesProvider, null, createElement(EntrepriseProvider, { entreprises: actives, choix: null, perime: false }, element)));
     await flux.allReady;
@@ -96,6 +100,12 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   assert.ok(devis.html.includes(`href="/chantiers?etape=devis&type=enquete&note=4&entreprise=${E1}"`));
   assert.ok(devis.html.includes(`href="/chantiers?etape=nouveau&type=appel_offres&note=4&entreprise=${E1}"`));
   assert.ok(devis.html.includes(`href="/chantiers?liste=ecarte&type=appel_offres&note=4&entreprise=${E1}"`));
+  assert.ok(devis.html.includes(`href="/chantiers/essai?depuis=chantiers:devis&type=appel_offres&note=4&entreprise=${E1}"`));
+  const suiteDevis = await rendu({ etape: "devis", type: "appel_offres", note: "4", entreprise: E1, apres: "cle-suite", p: "301" });
+  assert.deepEqual(appels, [["liste", { entreprises: [E1], liste: "devis", type: "appel_offres", limite: 300, apres: 0, apresCle: "cle-suite" }]]);
+  assert.match(suiteDevis.html, /Avis 301 sur 301/);
+  assert.match(suiteDevis.html, /Revenir au début/);
+  assert.ok(suiteDevis.html.includes(`href="/chantiers?etape=devis&type=appel_offres&note=4&entreprise=${E1}"`));
 
   const tri = await rendu({ type: "appel_offres", note: "4", dn: "4" });
   assert.deepEqual(tri.lectures, ["cache", "écran", "entreprises"]);
@@ -103,6 +113,7 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   assert.equal(appels[2][1], "appel_offres");
   assert.deepEqual(appels[1][1], { entreprises: null, limite: 50, type: "appel_offres", apres: 0, apresCle: null, departNote: 4, noteMin: 4, parEntreprise: true });
   assert.match(tri.html, /aria-label="Garder Genève/);
+  assert.match(tri.html, /href="\/chantiers\/essai\?depuis=chantiers:nouveau&type=appel_offres&note=4"/);
   assert.match(tri.html, /aria-label="Écarter Genève/);
   assert.doesNotMatch(tri.html, /Écarter les avis notés/);
   assert.ok(tri.html.includes(`href="/chantiers?etape=nouveau&type=appel_offres&note=4&entreprise=${E2}"`));
@@ -120,7 +131,13 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   assert.notEqual(tri.cle, vide.cle, "un autre type remet les décisions à zéro");
   assert.doesNotMatch(vide.html, /Tout est trié/);
   assert.match(vide.html, /Aucune mise à l’enquête/);
+  assert.doesNotMatch(vide.html, /Voir toutes les notes|Essayez avec toutes les notes/);
   assert.match(vide.html, /href="\/chantiers\?etape=nouveau&note=4"[^>]*>Revenir à Tout/);
+  sousLaNote = true;
+  const notes = await rendu({ type: "enquete", note: "4" });
+  assert.match(notes.html, /Voir toutes les notes/);
+  assert.match(notes.html, /liste=nouveaux_du_matin&type=enquete&note=4/);
+  sousLaNote = false;
   assert.match((await rendu({})).html, /Écarter les avis notés/);
 
   const ecartes = await rendu({ liste: "ecarte", type: "enquete", note: "4", n: "2500", entreprise: E1 });
