@@ -38,6 +38,11 @@ Fichiers : `src/chantiers/rail.ts` (`ETAPES`, `HORS_RAIL`), `src/kit/etapes.tsx`
 Hors des étapes, les autres listes : Perdu, Délai manqué, Mis de côté, Écarté, Plus tard, À mettre de côté, Lot d'une autre
 entreprise, Fermé sans décision, Pas encore à trier.
 
+- Dans **Chantiers**, le choix « Tout », « Appels d’offres » ou « Mises à l’enquête » précède les cinq étapes sur téléphone et ordinateur.
+  « Tout » inclut les devis sur plans. Un type choisi s’applique aux étapes, aux autres listes et aux avis d’une commune.
+  Le retour d’une fiche garde ce choix. Changer de type ramène au début de la liste en gardant l’entreprise et la note.
+  Quand le type choisi ne donne rien, « Voir tous les types » rouvre la même liste. Les actions en bloc restent dans « Tout »
+  pour éviter d’agir sur des avis masqués.
 - **`RailEtapes`** (page Chantiers) : cinq boutons, un seul pressé (`aria-pressed`), le nombre lu avec l'étape (« Gardé, 10 »,
   « Contacté, aucun »). Test : `src/kit/kit.test.ts`, « étapes : cinq étapes… ».
 - Sous le rail, **Nouveau** n'a qu'une façon de filtrer par note : « Tout », « 4 et 5 », « 3 et plus », chacune avec le

@@ -201,6 +201,27 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### v4.16 « Chantiers par type » (version de travail, en attente de l’accord de Fabrice)
+
+Branche `type-chantiers`, préparée à partir de `1483e6f9`. **Aucune mise en ligne effectuée.** La procédure ci-dessous ne s’exécute qu’après accord explicite.
+
+Dans Chantiers, « Tout » garde la liste actuelle, y compris les devis sur plans. Les deux autres choix retiennent exactement les lignes de sorte `appel_offres` ou `enquete`. Un avis suivi reste dans son étape, même si une lettre ou un devis lui est rattaché. Le type est appliqué avant les comptes et la limite. La note reste un filtre de Nouveau. Les nombres de l’accueil et de l’icône gardent leur portée habituelle.
+
+**Ordre de publication**
+
+1. Avant toute écriture, relever le déploiement Netlify à restaurer, le numéro de version de l’application et les migrations Supabase. La référence v4.15 compte 134 migrations, la dernière étant `20261214100000`. Vérifier l’absence de traitement en cours, les définitions et droits des trois fonctions ci-dessous, le réglage `pgrst.db_pre_request=public.file_commune` du rôle `authenticator`, l’empreinte de cette fonction et celle de `price_items`. Faire ces lectures une à une, hors collecte.
+2. Vérifier que `pnpm supabase db push --linked --dry-run` propose uniquement `20270101100000_type_chantiers.sql`. Si l’état de départ diffère, examiner les écarts avant de poursuivre. La migration vérifie le corps de `chantiers_page_sur` et annule le bloc en cas de divergence.
+3. **Base en premier.** Appliquer cette seule migration par `pnpm supabase db push --linked --yes`. Elle remplace les trois fonctions dans un bloc atomique et demande le rechargement du schéma à PostgREST. Les arguments ajoutés sont facultatifs, les appels de l’ancienne application restent valables. Aucune table métier, fonction de note, file d’attente ou variable d’environnement ne change.
+4. Vérifier en lecture seule les 135 migrations, la même quantité de fonctions et une seule signature par nom. `chantiers_page_sur` a 14 arguments, `chantiers_page` en a 13, toutes deux finissent par `p_sorte`. `chantiers_ecran` en a 12 et finit par `p_sorte, p_depart_note`. Tous ces ajouts valent `NULL` par défaut. L’exécution reste permise à `authenticated` et `service_role`, interdite à `anon` et `public`. Contrôler à nouveau le crochet de la file et les empreintes. Ne pas exécuter les essais SQL de volume en production.
+5. **Code ensuite.** Après accord de publication, intégrer la branche dans `main`, refaire `pnpm typecheck`, `pnpm lint`, `pnpm test` et `pnpm build`, puis publier la version validée. Attendre le déploiement Netlify réussi et vérifier la version servie.
+6. Depuis l’accueil, ouvrir Chantiers sur téléphone et ordinateur. Vérifier les trois choix, une entreprise, la note, la suite, le retour d’une fiche, les étapes, une autre liste et une commune. Vérifier en lecture seule que les devis sur plans restent dans « Tout » et qu’un changement de type repart du premier avis. Une seule lecture lourde pour la liste par chargement, `chantiers_ecran` ou `chantiers_page`, sans second appel pour compter. Les lectures de la coque sont indépendantes.
+
+**Retour arrière**
+
+1. Restaurer d’abord le déploiement Netlify relevé à l’étape 1. Annuler aussi le changement dans le code publié pour éviter sa réapparition à la prochaine publication. L’ancienne application peut garder la nouvelle base.
+2. Si Fabrice demande également le retour de la base, après restauration du code, exécuter en une fois [le script inverse](defaire/20270101100000_type_chantiers.sql) dans le SQL Editor. Il rétablit les trois signatures et droits, retire la seule version `20270101100000` de l’historique et demande à PostgREST de relire son schéma. Un deuxième passage est sans effet.
+3. Comparer les définitions, les droits, le crochet, les empreintes et le nombre de migrations au relevé initial. Ouvrir Chantiers et contrôler la lecture d’origine. Aucune restauration de données ni aucun recalcul des notes ne sont nécessaires.
+
 ### Mise à jour v4.15 « Devis à comparer » (en ligne depuis le 12.12.2026)
 
 Branche `devis-recus` (intégrée dans `main` par une fusion écrasée, `--squash`). Cahier des charges et détail du code : `docs/devis-recus.md`.
