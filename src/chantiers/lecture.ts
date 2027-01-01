@@ -3,7 +3,7 @@ import { sansAdressesMarquees } from "@/architects/ne-plus-contacter";
 import type { Database } from "@/lib/database.types";
 import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { todayZurich } from "@/lib/format";
-import { lireChiffres, lireLigne, lireLignes, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
+import { lireChiffres, lireLigne, lireLignes, type ChiffresDuJour, type Etape, type LigneBrute, type LigneChantier, type Liste } from "./rail";
 import type { TypeChantier } from "./type-chantier";
 
 // Lectures du rail des chantiers, des nombres du jour et de la recherche générale (fonctions SQL de la migration
@@ -42,6 +42,8 @@ export type PageChantiers = {
    * restante change peut revenir plus bas, ou ne se retrouver qu'au début). null si la base ne l'a pas rendue.
    */
   suiteCle?: string | null;
+  /** Chaque colonne de Gardé à Signé a sa propre clé, indépendante de celle de Nouveau. */
+  suitesEtapes?: Partial<Record<Exclude<Etape, "nouveau">, string>>;
 };
 
 /**

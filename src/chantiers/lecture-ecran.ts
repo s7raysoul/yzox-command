@@ -118,6 +118,7 @@ function sansFiltreDeLaReponse(data: unknown, { noteMin = null }: OptionsEcran):
 
 function pageDeLEcran(data: unknown, nouveau: PageChantiers): PageChantiers {
   const etapes = (champ(data, "etapes") ?? {}) as Record<string, unknown>;
+  const suites: NonNullable<PageChantiers["suitesEtapes"]> = {};
   const suivantes: (ListeLue | null)[] = ETAPES_SUIVANTES.map((liste) => {
     const nombre = nouveau.chiffres.etapes[liste];
     const brute = etapes[liste];
@@ -125,10 +126,17 @@ function pageDeLEcran(data: unknown, nouveau: PageChantiers): PageChantiers {
       if (nombre > 0) throw new Error(`Lecture des chantiers impossible : l'étape « ${liste} » compte ${nombre} chantiers et n'est pas rendue.`);
       return null;
     }
-    return listeDeLaReponse(brute, { liste, parPage: LIGNES_PAR_ETAPE, depart: 0 });
+    const page = listeDeLaReponse(brute, { liste, parPage: LIGNES_PAR_ETAPE, depart: 0 });
+    if (page.suite) {
+      const cle = champ(brute, "suite_cle");
+      if (typeof cle !== "string" || !cle) throw new Error(`Lecture des chantiers impossible : suite de l'étape « ${liste} » manquante.`);
+      suites[liste] = cle;
+    }
+    return page;
   });
-  // suite : une étape de Gardé à Signé dépasse 300 lignes (Nouveau a son propre « Voir la suite »), comme lancerChantiers.
-  return { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite: suivantes.some((l) => l?.suite === true) };
+  // La première lecture contient les clés de chaque colonne. La suite seule sera lue quand on la demandera.
+  const suite = Object.keys(suites).length > 0;
+  return { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite, ...(suite ? { suitesEtapes: suites } : {}) };
 }
 
 /**

@@ -230,6 +230,18 @@ test("la lecture unique rend exactement ce que rendaient les lectures d'avant (m
   assert.deepEqual(ecranDeLaReponse(reponse(), { limite: 50 }).page, await lancerChantiers(client("repond").client, { limite: 50 }).page);
 });
 
+test("au-delà de 300 chantiers gardés, la clé de Gardé reste disponible à côté de celle de Nouveau", () => {
+  const d = reponse();
+  const garde = { ...d.etapes.garde, lignes: Array.from({ length: 300 }, (_, i) => ligne(`p:${i}`, "garde", "garde")), total: 303, suite: true, suite_cle: "cle-garde" };
+  const lu = { ...d, nouveau: { ...d.nouveau, chiffres: { ...CHIFFRES, etapes: { ...CHIFFRES.etapes, garde: 303 } } }, etapes: { ...d.etapes, garde } };
+  const { page } = ecranDeLaReponse(lu, { type: "appel_offres" });
+  assert.deepEqual(page.suitesEtapes, { garde: "cle-garde" });
+  assert.equal(page.suiteCle, "k1");
+  assert.equal(page.suite, true);
+  assert.equal(page.lignes.filter((l) => l.etape === "garde").length, 300);
+  assert.throws(() => ecranDeLaReponse({ ...lu, etapes: { ...lu.etapes, garde: { ...garde, suite_cle: null } } }, {}), /suite de l'étape/);
+});
+
 test("une clé de suite : passée telle quelle, sans position ; refusée par la base (22023), elle le dit (cleRefusee)", async () => {
   const { client: c, appels } = client("repond");
   await lancerEcranChantiers(c, { limite: 50, apres: 120, apresCle: "k0" }).nouveau;
