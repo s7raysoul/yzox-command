@@ -238,10 +238,39 @@ export function TableauDevis({ jour, devis }: { jour: string; devis: DevisParEta
   );
 }
 
+/** Une seule pagination pour les avis à décider et ceux déjà gardés. Les regrouper par étape changerait
+ * l'ordre de pertinence et un second bouton de suite pourrait laisser des avis repliés au changement de page. */
+export function LignesAvecSuivi({
+  liste, jour, lignes, envois, entreprisesDesLettres,
+}: {
+  liste: "fin_proche" | "nouveaux_du_matin";
+  jour: string;
+  lignes: LigneChantier[];
+  envois: EtatsEnvoi;
+  entreprisesDesLettres: Record<string, string>;
+}) {
+  const { noms } = useDecisions();
+  const entreprise = useEntrepriseDuLien();
+  const filtres = useFiltresDuLien();
+  const depuis = `chantiers:${liste}`;
+  const bannieres = bannieresGarde(lignes.filter((l) => l.etape === "garde"), entreprisesDesLettres);
+  const suivies = new Map<string, React.ReactNode>();
+  for (const l of lignes) {
+    if (!l.etape || l.etape === "nouveau") continue;
+    const envoi = l.projectId ? (envois[l.projectId] ?? null) : null;
+    suivies.set(l.cle, <LigneSuivi {...proprietesSuivi(l, l.etape, jour, noms(l.entreprises), depuis, envoi, entreprise, filtres)} />);
+  }
+  return (
+    <>
+      {bannieres.length > 0 && <BanniereFiches bannieres={bannieres} noms={noms} fiches={{}} surTuile={false} />}
+      <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai depuis={depuis} suivies={suivies} />
+    </>
+  );
+}
+
 /** Lignes d'une étape suivie (Gardé à Signé), par paquets de 20. */
 export function LignesSuivies({
   etape,
-  origine,
   suiteEtape,
   jour,
   lignes,
@@ -253,7 +282,6 @@ export function LignesSuivies({
   tenir = true,
 }: {
   etape: Etape;
-  origine?: AutreListe;
   /** Après le dernier paquet de cette page, reprendre sur la clé de l'étape. */
   suiteEtape?: string | null;
   jour: string;
@@ -301,13 +329,13 @@ export function LignesSuivies({
       {visibles.slice(0, montrees).map((l) => (
         <LigneSuivi
           key={l.cle}
-          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${origine ?? etape}`, l.projectId ? (envois[l.projectId] ?? null) : null, lienEntreprise, filtres)}
+          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, l.projectId ? (envois[l.projectId] ?? null) : null, lienEntreprise, filtres)}
           surTuile={surTuile}
         />
       ))}
       {reste > 0 && (
         <BoutonCarte onClick={voirLaSuite} className={surTuile ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}>
-          {texteSuite(reste)}
+          {texteSuite(Math.min(reste, PAQUET))}
         </BoutonCarte>
       )}
       {reste === 0 && suiteEtape && (

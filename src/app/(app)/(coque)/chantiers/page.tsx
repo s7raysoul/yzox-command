@@ -41,7 +41,6 @@ import { LectureImpossible } from "../_aujourdhui/a-trier";
 import { NOUVEAU_DEVIS } from "../../_coque/navigation";
 import { bilanReprise, repriseDe, type Reprise } from "../../_decisions/reprise";
 import { lireLignesReprise } from "../../_decisions/reprise-lecture";
-import { LignesADecider } from "../_aujourdhui/a-trier";
 import { EcartsEnBloc } from "./ecarter-sous-note";
 import { NouveauParEntreprise } from "./par-entreprise";
 import { BarreCollee } from "./barre-collee";
@@ -50,7 +49,7 @@ import { aucunDuType, ChoixType, RetourTout } from "./choix-type";
 import { communeDemandee } from "@/chantiers/commune";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { phraseDesNombresDevis } from "@/quotes/etat-devis";
-import { AutresListesTelephone, ColonneNouveau, LienSuite, LignesAutres, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
+import { AutresListesTelephone, ColonneNouveau, LienSuite, LignesAutres, LignesAvecSuivi, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
 import { cleDemandee, EnTeteNouveau, lienNouveau, noteDeDepart, NOUVEAU_MAX, paginationListe, PAR_PAGE, positionValable, pourDe, textePlage } from "./en-tete-nouveau";
 import { pourLeJournal } from "@/lib/journal";
 import { texteDeLecture } from "@/lib/supabase/base-occupee";
@@ -483,7 +482,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             entreprisesDesLettres={resteAutre?.entreprisesDesLettres ?? {}}
           />
         ) : suiteEtape && resteAutre ? (
-          <Carte titre={TITRES[suiteEtape]} compteur={page.total} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+          <Carte titre={titreEtape(suiteEtape, page.lignes)} compteur={page.total} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
             <p className="flex flex-wrap items-center gap-x-3 px-[18px] text-courant text-encre-2">
               {page.lignes.length === 0
                 ? "Il ne reste plus de chantier après cette position."
@@ -887,21 +886,7 @@ function ListeAutre({
       ) : liste === "fin_proche" || liste === "nouveaux_du_matin" ? (
         // ✕ ✓ seulement sur les lignes de l'étape Nouveau ; une ligne déjà en route (Gardé, Contacté…) s'affiche comme dans
         // son étape, avec sa suite à faire, sans geste de tri.
-        <>
-          {(() => {
-            const parEtape = rangerChantiers(page).parEtape;
-            return (
-              <>
-                <LignesADecider jour={jour} lignes={parEtape.nouveau} max="toutes" liste="trier" avecDelai depuis={`chantiers:${liste}`} />
-                {(["garde", "contacte", "devis", "signe"] as const).map((etape) =>
-                  parEtape[etape].length > 0 ? (
-                    <LignesSuivies key={etape} etape={etape} origine={liste} jour={jour} lignes={parEtape[etape]} envois={envois} entreprisesDesLettres={entreprisesDesLettres} tenir={false} />
-                  ) : null,
-                )}
-              </>
-            );
-          })()}
-        </>
+        <LignesAvecSuivi liste={liste} jour={jour} lignes={page.lignes} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
       ) : (
         <LignesAutres liste={liste} jour={jour} lignes={page.lignes} reprises={reprises} decisions={decisions} />
       )}

@@ -76,6 +76,7 @@ export function LignesADecider({
   groupes = "echeance",
   parNote = null,
   rangee = false,
+  suivies,
 }: {
   jour: string;
   lignes: LigneChantier[];
@@ -93,6 +94,8 @@ export function LignesADecider({
   depuis?: string;
   /** Ordinateur large : chaque ligne en une rangée (liste Nouveau pleine largeur). */
   rangee?: boolean;
+  /** Une liste mixte garde les chantiers déjà suivis à leur place, sans leur proposer de geste de tri. */
+  suivies?: ReadonlyMap<string, React.ReactNode>;
 }) {
   const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe, idChoisie, decidable } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
@@ -102,6 +105,7 @@ export function LignesADecider({
     groupes === "note" ? (surTuile ? null : titreNote(ligne.noteTri, parNote)) : avecDelai || surTuile ? null : echeanceDe(ligne, jour),
   );
   return vues.map(({ ligne, enPlace }, index) => {
+    if (!enPlace && suivies?.has(ligne.cle)) return <Fragment key={ligne.cle}>{suivies.get(ligne.cle)}</Fragment>;
     const ech = echeances[index];
     const titreGroupe = ech && ech.texte !== echeances[index - 1]?.texte ? ech : null;
     const qui = enPlace?.decision === "garde" ? nomsLigne(enPlace.entreprises) : nomsLigne(cochees(ligne));

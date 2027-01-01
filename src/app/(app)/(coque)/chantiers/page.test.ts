@@ -45,10 +45,19 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   remplacer("@/companies/choix-serveur", { getChoix: async () => null, getLectureEntreprises: async () => ({ lu: true, actives }) });
   let erreur: Error | null = null;
   remplacer("@/chantiers/lecture", {
-    lirePage: async (_: unknown, options: { liste: string }) => {
+    lirePage: async (_: unknown, options: { liste: string; limite: number; apresCle: string | null; entreprises: string[] | null }) => {
       appels.push(["liste", options]);
       if (erreur) throw erreur;
       if (options.liste === "devis") return { ...page, lignes: [offre], total: 301 };
+      if (options.liste === "fin_proche") {
+        const debut = options.apresCle ? 500 : 0;
+        const total = 501;
+        const lignes = Array.from({ length: Math.min(options.limite, total - debut) }, (_, i) => ({
+          ...avis, cle: `p:garde-${debut + i}`, projectId: `garde-${debut + i}`, etape: "garde", listes: ["garde", "fin_proche"],
+        }));
+        if (!options.entreprises && debut === 0) lignes[1] = { ...avis, cle: "p:nouveau", projectId: "nouveau", etape: "nouveau", listes: ["nouveau", "fin_proche"] };
+        return { ...page, chiffres: { ...chiffres, finProche: total }, lignes, total, suite: debut + lignes.length < total, suiteCle: "apres-500" };
+      }
       return page;
     },
     nombresParEntrepriseGardes: (options: unknown) => { appels.push(["cache", options]); return null; },
@@ -104,6 +113,8 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   const suiteDevis = await rendu({ etape: "devis", type: "appel_offres", note: "4", entreprise: E1, apres: "cle-suite", p: "301" });
   assert.deepEqual(appels, [["liste", { entreprises: [E1], liste: "devis", type: "appel_offres", limite: 300, apres: 0, apresCle: "cle-suite" }]]);
   assert.match(suiteDevis.html, /Avis 301 sur 301/);
+  assert.match(suiteDevis.html, /Offres déposées/);
+  assert.doesNotMatch(suiteDevis.html, /Devis en cours/);
   assert.match(suiteDevis.html, /Revenir au début/);
   assert.ok(suiteDevis.html.includes(`href="/chantiers?etape=devis&type=appel_offres&note=4&entreprise=${E1}"`));
 
@@ -145,6 +156,25 @@ test("Chantiers choisit ses lectures avant de rendre les étapes, les gestes et 
   assert.ok(ecartes.html.includes(`href="/chantiers?liste=ecarte&type=appel_offres&note=4&entreprise=${E1}"`));
   assert.match(ecartes.html, /Pour les annuler, choisissez « Tout »/);
   assert.deepEqual((await rendu({ liste: "ecarte" })).lectures, ["liste", "écarts"]);
+
+  // Une seule suite pour cette liste, même quand les offres des 500 premières places sont toutes gardées.
+  const proches = { liste: "fin_proche", type: "appel_offres", note: "4", entreprise: E1 };
+  const pour = `${E1}~fin_proche~appel_offres`;
+  for (const n of [50, 100, 500]) {
+    const { html, lectures } = await rendu({ ...proches, n: String(n), pour });
+    assert.deepEqual(lectures, ["liste"]);
+    assert.equal(html.match(/href="\/chantiers\/garde-\d+\?depuis=chantiers:fin_proche&type=appel_offres&note=4&entreprise=/g)?.length, n);
+    assert.doesNotMatch(html, /<button[^>]*>Voir la suite/);
+    if (n === 500) assert.match(html, /apres=apres-500&p=501.*?#autre-plage"[^>]*>Voir le dernier/);
+  }
+  const derniere = await rendu({ ...proches, apres: "apres-500", p: "501", pour });
+  assert.match(derniere.html, /Avis 501 sur 501/);
+  assert.match(derniere.html, /href="\/chantiers\/garde-500\?/);
+  assert.doesNotMatch(derniere.html, /Voir la suite|Voir le dernier/);
+  const mixte = await rendu({ liste: "fin_proche", type: "appel_offres", entreprise: "toutes" });
+  const ids = Array.from(mixte.html.matchAll(/href="\/chantiers\/([\w-]+)\?depuis=chantiers:fin_proche/g), (m) => m[1]);
+  assert.deepEqual(ids, Array.from({ length: 50 }, (_, i) => i === 1 ? "nouveau" : `garde-${i}`), "ordre de la lecture jusque dans les avis à décider");
+  assert.equal(mixte.html.match(/aria-label="Garder Genève/g)?.length, 1, "seule la ligne Nouveau est à décider");
 
   // Une clé empruntée à un autre filtre s'arrête avant la lecture. Une clé refusée par le serveur ramène au même début.
   const apres = { liste: "ecarte", type: "enquete", note: "3", entreprise: E1, apres: "cle-suite", p: "501" };

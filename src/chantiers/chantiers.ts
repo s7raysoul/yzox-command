@@ -55,8 +55,8 @@ export const AUTRES_LISTES: readonly {
     // Lot 13 : le lien du récapitulatif du matin (« 29 finissent dans 7 jours ») ouvre cette liste, pas Nouveau.
     code: "fin_proche",
     titre: "Appels d'offres : fin dans 7 jours",
-    explication: "Appels d'offres encore à trier dont le délai tombe dans les 7 jours.",
-    vide: "Aucun appel d'offres à trier ne finit dans les 7 jours.",
+    explication: "Appels d'offres à trier ou déjà gardés dont le délai tombe dans les 7 jours.",
+    vide: "Aucun appel d'offres à trier ou déjà gardé ne finit dans les 7 jours.",
     reprendre: false,
     toujours: false,
   },
