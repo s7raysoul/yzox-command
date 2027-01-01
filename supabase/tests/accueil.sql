@@ -1616,7 +1616,10 @@ begin
       left join public.projects pr on pr.id = pg.project_id
       left join public.project_analyses an on an.project_id = pg.project_id
     ), '[]'::jsonb)
-  ) into v_resultat;
+  -- 20270101100000 : ajouter au résultat de référence le seul champ nouveau de Devis, recompté sur
+  -- l'ancienne liste complète. La comparaison de chaque page garde tous les champs d'origine.
+  ) || case when p_liste = 'devis' then jsonb_build_object('offres_deposees',
+    (select count(*) from liste where sous_etat = 'offre_deposee')) else '{}'::jsonb end into v_resultat;
 
   return v_resultat;
 end;

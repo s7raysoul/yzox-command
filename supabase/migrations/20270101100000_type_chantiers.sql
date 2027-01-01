@@ -1,8 +1,8 @@
 -- Chantiers par type (20270101100000). Sans p_sorte, « Tout » garde aussi les devis sur plans et les clés de suite
 -- existantes. Les deux filtres portent sur la sorte de la ligne, une fois l'étape et la note des entreprises choisies
 -- déterminées. Les décomptes de la coque restent ceux de l'appareil.
--- Quand « Tout » affiche les devis par état, seule la liste complémentaire des offres déposées est paginée
--- dans etapes.devis. Les nombres de l'étape restent ceux du rail entier.
+-- Quand « Tout » affiche les devis par état, etapes.devis pagine les suivis hors du tableau (devis notés sur une
+-- lettre et offres déposées). Les nombres de l'étape restent ceux du rail entier.
 -- Un seul bloc pour remplacer les trois signatures ensemble, même en lecture directe du fichier. Aucun changement
 -- des données, du calcul du rail, des notes ou de la file commune.
 -- Essais dans supabase/tests/type_chantiers.sql. Inverse dans docs/defaire/20270101100000_type_chantiers.sql.
@@ -21,7 +21,7 @@ begin
   v_corps := replace(v_corps, '  if p_liste is not null and not', $ajout$  if p_sorte not in ('appel_offres', 'enquete') then
     raise exception 'chantiers_page : type de chantier inconnu « % »', p_sorte using errcode = '22023';
   end if;
-  if p_liste is not null and p_liste <> 'offres_deposees' and not$ajout$);
+  if p_liste is not null and p_liste <> 'suivis_devis' and not$ajout$);
   -- L'empreinte garde exactement ses octets d'avant pour « Tout ».
   v_corps := replace(v_corps, 'md5(coalesce(p_liste, '''')', $ajout$md5(coalesce(p_liste, '') || coalesce('|s:' || p_sorte, '')$ajout$);
   -- v_projets donne aussi le nombre d'avis de la commune et les « terminés » absents du rail.
@@ -30,13 +30,29 @@ begin
   v_corps := replace(v_corps, 'where (v_note_min is null or x.rang', $ajout$where (p_sorte is null or x.sorte = p_sorte)
       and (v_note_min is null or x.rang$ajout$);
   -- Liste dérivée, absente de v_cles (compteurs) et de r.listes. Comme « devis », sa suite sans chiffres
-  -- peut se limiter aux chantiers avancés. Le sous-état fait foi, même si la ligne porte aussi un devis perdu.
+  -- peut se limiter aux chantiers avancés. Le rail donne déjà la priorité au devis actif et conserve les suivis
+  -- associés à un devis perdu.
   v_corps := replace(v_corps, 'v_avancees constant text[] := array[', $ajout$v_avancees constant text[] := array[
-    'offres_deposees',$ajout$);
+    'suivis_devis',$ajout$);
   v_corps := replace(v_corps, '      else p_liste = any (r.listes)',
-    $ajout$      when p_liste = 'offres_deposees' then r.etape = 'devis' and r.sous_etat = 'offre_deposee'
+    $ajout$      when p_liste = 'suivis_devis' then r.etape = 'devis' and r.sous_etat in ('devis_note', 'offre_deposee')
       else p_liste = any (r.listes)$ajout$);
-  if md5(v_corps) is distinct from '78f605a8855554f3230a7970e35068cf' then
+  -- Compter les dépôts avec le total, sur la liste filtrée avant la limite. Pour une suite par clé, le premier
+  -- rang vient de l'ordre actuel, même si un avis précédent a disparu. Seuls les champs facultatifs nuls
+  -- de ce petit objet sont omis. Les autres champs de la page, dont « apres », gardent leur sens.
+  v_corps := replace(v_corps, $avant$    'total', (select count(*) from liste),
+$avant$, '');
+  v_corps := replace(v_corps, $avant$  select jsonb_build_object(
+$avant$, $ajout$  select (
+    select jsonb_strip_nulls(jsonb_build_object(
+      'total', count(*),
+      'offres_deposees', case when p_liste in ('devis', 'suivis_devis')
+        then count(*) filter (where l.sous_etat = 'offre_deposee') end,
+      'premier_rang', case when p_apres_cle is not null then (select min(pg.ord) from page pg) end
+    )) from liste l
+  ) || jsonb_build_object(
+$ajout$);
+  if md5(v_corps) is distinct from '7b5411ed39019fb1b91479684f392a0f' then
     raise exception 'chantiers_page_sur diffère de la version attendue après les ajouts. Migration annulée.';
   end if;
 
@@ -146,7 +162,7 @@ begin
         v_etapes := v_etapes || jsonb_build_object(v_l,
           case when coalesce((v_nouveau -> 'chiffres' -> 'etapes' ->> v_l)::integer, 0) > 0
             then public.chantiers_page_sur(v_rail, p_companies,
-              case when p_devis_par_etat and v_l = 'devis' then 'offres_deposees' else v_l end,
+              case when p_devis_par_etat and v_l = 'devis' then 'suivis_devis' else v_l end,
               p_limite_etapes, 0, null, null, false, p_depuis, p_sorte => p_sorte) end);
       end loop;
     else

@@ -23,15 +23,27 @@ begin
     raise exception 'chantiers_page : type de chantier inconnu « % »', p_sorte using errcode = '22023';
   end if;
 $ajout$, '');
-  v_corps := replace(v_corps, $ajout$ and p_liste <> 'offres_deposees'$ajout$, '');
+  v_corps := replace(v_corps, $ajout$ and p_liste <> 'suivis_devis'$ajout$, '');
   v_corps := replace(v_corps, $ajout$ || coalesce('|s:' || p_sorte, '')$ajout$, '');
   v_corps := replace(v_corps, ' and (p_sorte is null or p.kind = p_sorte)', '');
   v_corps := replace(v_corps, $ajout$(p_sorte is null or x.sorte = p_sorte)
       and $ajout$, '');
-  v_corps := replace(v_corps, $ajout$    'offres_deposees',
+  v_corps := replace(v_corps, $ajout$    'suivis_devis',
 $ajout$, '');
-  v_corps := replace(v_corps, $ajout$      when p_liste = 'offres_deposees' then r.etape = 'devis' and r.sous_etat = 'offre_deposee'
+  v_corps := replace(v_corps, $ajout$      when p_liste = 'suivis_devis' then r.etape = 'devis' and r.sous_etat in ('devis_note', 'offre_deposee')
 $ajout$, '');
+  v_corps := replace(v_corps, $ajout$  select (
+    select jsonb_strip_nulls(jsonb_build_object(
+      'total', count(*),
+      'offres_deposees', case when p_liste in ('devis', 'suivis_devis')
+        then count(*) filter (where l.sous_etat = 'offre_deposee') end,
+      'premier_rang', case when p_apres_cle is not null then (select min(pg.ord) from page pg) end
+    )) from liste l
+  ) || jsonb_build_object(
+$ajout$, $avant$  select jsonb_build_object(
+$avant$);
+  v_corps := replace(v_corps, $ajout$    'apres', p_apres,$ajout$, $avant$    'total', (select count(*) from liste),
+    'apres', p_apres,$avant$);
   if md5(v_corps) is distinct from 'f9dc460c4f6c6d3b7407a2d6c305f1d4' then
     raise exception 'Impossible de retrouver chantiers_page_sur de 20261119100000. Retour en arrière annulé.';
   end if;
