@@ -10,8 +10,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
-import { retourCommune } from "@/chantiers/commune";
-import { lireNoteChantier, lireTypeChantier, type FiltresChantiers } from "@/chantiers/type-chantier";
+import { lienLettreOffre, lireNavigationFiche, retourDeFiche, type ParametresFiche } from "./navigation-fiche";
 import { jourMois, majuscule, manquesEnClair, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import {
   actionSuivante,
@@ -20,9 +19,6 @@ import {
   delaiEnClair,
   etatDevis,
   telephoneLisible,
-  lienListe,
-  lireAutreListe,
-  lireEtape,
   phraseEtat,
   progression,
   RAISONS_ECART,
@@ -31,7 +27,7 @@ import {
 } from "@/chantiers/chantiers";
 import { lireChantier } from "@/chantiers/lecture";
 import { NON_COCHEES, type LigneChantier } from "@/chantiers/rail";
-import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
+import { entrepriseAffichee } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
@@ -40,7 +36,6 @@ import { lireDebutDeLEnvoi } from "@/offers/debut-envoi";
 import { porteLeDebutDesTravaux } from "@/offers/envoi-gagne";
 import { BoutonItineraire } from "@/app/(app)/_outils/itineraire";
 import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
-import { originHref } from "@/lib/origins";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
 import { displayHeading } from "@/lib/sentence-case";
@@ -92,7 +87,7 @@ import { pourLeJournal } from "@/lib/journal";
 
 type Params = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<Partial<Record<"depuis" | "entreprise" | "type" | "note", string | string[]>>>;
+  searchParams: Promise<ParametresFiche>;
 };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
@@ -100,39 +95,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const projet = UUID_RE.test(id) ? await lireProjet(id) : null;
   if (!projet) return { title: "Page introuvable" };
   return { title: projet.commune?.trim() ? `Chantier à ${projet.commune.trim()}` : displayHeading(projet, { max: 50 }) };
-}
-
-/** D'où l'on vient : Aujourd'hui, une liste de Chantiers (« chantiers:garde »), un autre écran ; sinon la liste de son étape. */
-function retourDe(
-  depuis: string | null,
-  ligne: LigneChantier | null,
-  lien: string | null,
-  lieu: { commune: string | null; canton: string | null },
-  filtres: FiltresChantiers,
-): { href: string; label: string; arriere?: boolean; marque?: string } {
-  // Lot 7a : venu de la liste d'une commune, le retour y ramène, même sans historique (nouvel onglet).
-  const commune = retourCommune(depuis, lieu, lien, filtres);
-  if (commune) return commune;
-  if (depuis === "accueil") return { href: "/", label: "Aujourd'hui", arriere: true };
-  // Ouvert depuis une carte du tour (lot 6) : le retour ramène au tour, à la même carte (les passées du jour sont gardées sur
-  // l'appareil, celle-ci n'étant ni décidée ni passée revient en premier).
-  if (depuis === "tour") return { href: "/tour", label: "le tour", arriere: true };
-  // Venu d'un résultat de la recherche (ouverte par-dessus n'importe quelle page) : revenir en arrière, aux résultats.
-  if (depuis === "recherche") return { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" /* clé lue par la palette (shell/command-palette.tsx, CLE_RETOUR) */ };
-  if (depuis?.startsWith("chantiers")) {
-    const cible = depuis.slice("chantiers:".length);
-    const etape = lireEtape(cible);
-    const autre = lireAutreListe(cible);
-    // Venu de la liste : un vrai retour en arrière quand c'est possible (la liste retrouve sa position, B1).
-    // Sans historique, le retour garde l'entreprise, le type et la note de la liste d'où l'on vient.
-    const href = autre ? lienListe({ liste: autre, ...filtres }, lien) : lienListe({ etape: etape ?? "nouveau", ...filtres }, lien);
-    return { href, label: "Chantiers", arriere: true };
-  }
-  const origine = originHref(depuis);
-  if (origine) return { href: origine.href, label: origine.label };
-  if (ligne?.etape) return { href: lienListe({ etape: ligne.etape, ...filtres }, lien), label: "Chantiers" };
-  const autre = lireAutreListe(ligne?.horsRail);
-  return { href: autre ? lienListe({ liste: autre, ...filtres }, lien) : lienListe({ etape: "nouveau", ...filtres }, lien), label: "Chantiers" };
 }
 
 type Raw = Record<string, unknown>;
@@ -215,12 +177,11 @@ async function lireRedactions(supabase: Awaited<ReturnType<typeof requireUser>>[
 export default async function ChantierPage({ params, searchParams }: Params) {
   const [{ id }, recherche] = await Promise.all([params, searchParams]);
   if (!UUID_RE.test(id)) notFound();
-  const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
   const [appareil, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
   // Une seule vérité par écran : ouverte depuis une liste montrée par un lien ?entreprise= (§ 2.9), la page montre la même
   // entreprise que la liste (le lien l'emporte, sans changer le choix de l'appareil) ; sinon le choix de l'appareil.
-  const lien = entrepriseDuLien(recherche.entreprise, lecture.actives);
-  const idMontre = entrepriseAffichee(lien, appareil?.id ?? null);
+  const navigation = lireNavigationFiche(recherche, lecture.actives);
+  const idMontre = entrepriseAffichee(navigation.lien, appareil?.id ?? null);
   const choix = idMontre ? { id: idMontre } : null;
   const { supabase } = await requireUser();
   const [lu, fiche, redactions] = await Promise.all([
@@ -282,23 +243,18 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     const n = noms(ids);
     return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} et ${n[n.length - 1]}`;
   };
-  const retour = retourDe(depuis, ligne, lien, fiche.projet, {
-    type: lireTypeChantier(recherche.type),
-    note: lireNoteChantier(Array.isArray(recherche.note) ? recherche.note[0] : recherche.note),
-  });
+  const retour = retourDeFiche(navigation, ligne, fiche.projet);
   const offre = projet.kind === "appel_offres";
   const decision: DecisionLue = decisionVue
     ? { decision: decisionVue.decision, raison: decisionVue.reason, jusqua: decisionVue.snooze_until, permis: decisionVue.snooze_until_permit }
     : null;
 
-  // Les adresses des anciens écrans gardés (lettre, offre, message commun) : leur retour ramène ici (retour=chantier).
+  // L'ancien écran du message commun revient ici (retour=chantier).
+  const { depuis } = navigation;
   const suite = new URLSearchParams({ retour: "chantier", ...(depuis ? { depuis } : {}) }).toString();
   const message = fiche.message && fiche.message.status !== "ignore" ? fiche.message : null;
   const brouillonDe = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
-  // Lot 4 : une lettre de prise de contact s'ouvre sur l'écran « La lettre », une offre d'appel d'offres sur « L'offre », sous
-  // le chantier. L'ancien éditeur reste joignable depuis « ⋯ » (« Modifier le texte »).
-  const lienOffre = (companyId: string) =>
-    `/chantiers/${id}/${offre ? "offre" : "lettre"}/${companyId}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`;
+  const lienOffre = (companyId: string) => lienLettreOffre(id, companyId, offre, navigation);
   const lienMessage = `/projets/${id}/contact?${suite}`;
   const lettreHref = ligne
     ? ligne.lettre?.sorte === "message_commun" || (!ligne.lettre && message)

@@ -3,6 +3,7 @@ import { refusEnvoiNePlusContacter } from "@/architects/ne-plus-contacter";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { communePropre } from "@/chantiers/chantiers";
+import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { joinFr } from "@/lib/libelles";
 import { gardePourEntreprise } from "@/offers/create";
@@ -34,7 +35,7 @@ import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace, TEXTE_EN_ATTENTE } from "@/offers/carte-lettres";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { deNom } from "@/lettres/mots";
-import { nomRetour, retourSur } from "@/lettres/retour";
+import { autreEntrepriseDuLien, lienLettreOffre, lireNavigationFiche, retourLettreOffre, type ParametresLettreOffre } from "../../navigation-fiche";
 import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
 import { raisonBloquee } from "./bloquee";
 import { lienDuDevisVivant } from "../../devis-vivant";
@@ -47,7 +48,7 @@ import { lireDebutDeLEnvoi } from "@/offers/debut-envoi";
 // ce qui part chez un tiers : l'écran lit les textes et appelle les actions existantes (fillHole, markDraftSent,
 // sendDraftFromList, mettreLettreAuCourrier). Les offres d'appel d'offres gardent l'ancien éditeur (étape suivante).
 
-type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[]; retour?: string | string[] }> };
+type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<ParametresLettreOffre> };
 
 /** Contenu d'une lettre, champs absents remplacés par du vide (comme l'ancien éditeur). */
 function lireContenu(json: unknown): OfferContent {
@@ -90,8 +91,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function LettrePage({ params, searchParams }: Params) {
   const [{ id, companyId }, recherche] = await Promise.all([params, searchParams]);
-  const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
-  const lu = await lire(id, companyId);
+  const [lu, actives] = await Promise.all([lire(id, companyId), autreEntrepriseDuLien(recherche, companyId) ? getEntreprisesActives() : null]);
   if (!lu) notFound();
   const { supabase, project, company, draft } = lu;
   // Une offre d'appel d'offres garde l'ancien éditeur pour l'instant : cette adresse n'est faite que pour les lettres.
@@ -100,12 +100,10 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const today = todayZurich();
   const court = nomCourt({ name: company.name, short_name: company.short_name });
   const lieu = communePropre(project.commune) || displayHeading(project, { fallback: "Chantier" });
-  const suiteChantier = depuis ? `?depuis=${encodeURIComponent(depuis)}` : "";
-  // Ouverte depuis une liste (« Lettres à relire ») : la flèche y ramène (étape 9, N19) ; sinon, le chantier.
-  const cheminRetour = retourSur(recherche.retour);
-  const retour = cheminRetour ? { href: cheminRetour, label: nomRetour(cheminRetour) } : { href: `/chantiers/${id}${suiteChantier}`, label: "le chantier" };
+  const navigation = lireNavigationFiche(recherche, actives ?? (company.is_active ? [company] : []));
+  const retour = retourLettreOffre(id, recherche.retour, navigation);
   // Cette page elle-même (plus d'ancien éditeur) : le repli de gesteHorsEmail, que l'écran ne montre pas.
-  const ici = `/chantiers/${id}/lettre/${companyId}${suiteChantier}`;
+  const ici = lienLettreOffre(id, companyId, false, navigation);
 
   const base = {
     projectId: id,

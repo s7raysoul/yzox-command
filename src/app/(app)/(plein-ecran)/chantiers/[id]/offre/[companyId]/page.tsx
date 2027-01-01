@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ecartJours } from "@/chantiers/aujourdhui";
 import { communePropre } from "@/chantiers/chantiers";
+import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
@@ -21,7 +22,7 @@ import { seriesDeLOffre, type SerieLue } from "@/offres/series-offre";
 import { lienDeMessagerieLettre } from "@/app/(app)/_lettres/actions";
 import { lireLettresEtOffres } from "@/lettres/lecture";
 import { deNom } from "@/lettres/mots";
-import { nomRetour, retourSur } from "@/lettres/retour";
+import { autreEntrepriseDuLien, lireNavigationFiche, retourLettreOffre, type ParametresLettreOffre } from "../../navigation-fiche";
 import { postesVus, resumeBordereau } from "@/offres/bordereau";
 import { ligneAPreparerPossible } from "@/offres/ligne-a-preparer";
 import { echecDuChiffrage, etatDuChiffrage, lireDelaiDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
@@ -47,7 +48,7 @@ import { ecartePourLEntreprise } from "@/lettres/relance-ecartee";
 // (repliées) ; en bas, « Offre déposée », puis le résultat et la relance (lot 8). Tous les textes de l'offre, ses pièces et
 // l'adresse de l'adjudicateur se corrigent sur place : plus de lien vers l'ancien éditeur.
 
-type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[]; retour?: string | string[] }> };
+type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<ParametresLettreOffre> };
 
 const lire = cache(async (id: string, companyId: string) => {
   if (!UUID_RE.test(id) || !UUID_RE.test(companyId)) return null;
@@ -97,8 +98,7 @@ function lireContenu(json: unknown): OfferContent {
 
 export default async function OffrePage({ params, searchParams }: Params) {
   const [{ id, companyId }, recherche] = await Promise.all([params, searchParams]);
-  const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
-  const lu = await lire(id, companyId);
+  const [lu, actives] = await Promise.all([lire(id, companyId), autreEntrepriseDuLien(recherche, companyId) ? getEntreprisesActives() : null]);
   if (!lu) notFound();
   const { supabase, project, company, draft } = lu;
   // Une lettre de prise de contact a son propre écran (« La lettre ») : celui-ci n'est que pour les appels d'offres.
@@ -181,16 +181,14 @@ export default async function OffrePage({ params, searchParams }: Params) {
   ]);
   const demandees = new Set(((demandeesLues ?? []) as { sorte: string }[]).map((x) => x.sorte));
 
+  const navigation = lireNavigationFiche(recherche, actives ?? (company.is_active ? [company] : []));
   const donnees: DonneesOffre = {
     projectId: id,
     companyId,
     lieu: communePropre(project.commune) || displayHeading(project, { fallback: "Chantier" }),
     objet: displayHeading(project, { fallback: "Appel d'offres", max: 140 }),
     entreprise: { nom: company.legal_name ?? company.name, court },
-    // Ouverte depuis une liste : la flèche y ramène (N19) ; sinon, le chantier.
-    retour: retourSur(recherche.retour)
-      ? { href: retourSur(recherche.retour)!, label: nomRetour(retourSur(recherche.retour)!) }
-      : { href: `/chantiers/${id}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "le chantier" },
+    retour: retourLettreOffre(id, recherche.retour, navigation),
     draftId: draft?.id ?? null,
     // L'empreinte des textes affichés : « Corriger le texte » la compare à l'état relu à l'ouverture (jamais d'écrasement).
     empreinte: draft ? empreinteLettre(draft) : null,
