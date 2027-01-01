@@ -15,7 +15,7 @@
 --      rien voir, ni plus ni moins qu'avec les appels d'avant) ; pour aujourd'hui (aucun avis du jour en local) et d'autres
 --      jours (des avis depuis minuit, la troisième lecture), avec et sans décomptes ;
 --   3. de même avec des décisions sur la plupart des avis (garder, plus tard échu ou à venir, écarter, pour tout le chantier) ;
---   4. de même avec des avis entrés aujourd'hui (avis rajeunis dans la transaction : la moitié des appels d'offres qui
+--   4. de même avec une offre forte qui finit dans trois jours et des avis rajeunis dans la transaction (la moitié des appels d'offres qui
 --      finissent dans 7 jours, un avis sur dix des autres) : la troisième lecture, aujourd'hui ;
 --   5. de même avec une entreprise rendue inactive.
 --
@@ -217,7 +217,19 @@ from (select p.id, row_number() over (order by md5(p.id::text)) as n from public
       order by md5(p.id::text) limit 20) x;
 select pg_temp.comparer('décisions', q.qui, q.id, q.tout) from t_qui q \g /dev/null
 
--- 4. Des avis entrés aujourd'hui, dans cette transaction seulement : la moitié des appels d'offres qui finissent dans 7 jours
+-- 4. Une offre forte à la fois nouvelle et proche de sa fin, même quand tous les avis de la copie ont vieilli.
+-- Demain, la même offre compte encore en fin proche mais plus dans les entrées du jour.
+insert into public.companies (name, cfc_codes, cantons, is_active)
+values ('[Essai] Pastille', '{9951}', '{VD}', true);
+with offre as (
+  insert into public.projects (source, source_ref, kind, canton, commune, title, offer_deadline, created_at)
+  values ('vd_camac', '[Essai] Pastille', 'appel_offres', 'VD', 'Vevey', '[Essai] Pastille', now() + interval '3 days', now())
+  returning id
+)
+insert into public.project_analyses (project_id, summary, size, trades, model)
+select id, '[Essai] Pastille', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'::jsonb, '[Essai]' from offre;
+
+-- Des avis entrés aujourd'hui, dans cette transaction seulement : la moitié des appels d'offres qui finissent dans 7 jours
 -- (heure limite pas passée), et un avis sur dix des autres, entrés il y a une minute (ou à minuit passé d'une seconde, si
 -- l'essai tourne dans la première minute du jour).
 update public.projects p

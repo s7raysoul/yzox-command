@@ -608,11 +608,23 @@ begin
     'P7 : envoi confirmé, Contacté';
 end;
 $$;
+
+-- Le test des verrous exige plus de 300 avis sous la note 3 pour C. Les avis réels expirent.
+-- Ces enquêtes du métier de A et B, hors du métier de C, disparaissent au rollback comme les autres essais.
+with ajoutes as (
+  insert into public.projects (source, source_ref, kind, canton, commune, title, inquiry_end)
+  select 'vd_camac', '[Essai] volume ' || n, 'enquete', 'VD', 'Vevey', '[Essai] volume ' || n,
+    (now() at time zone 'Europe/Zurich')::date + 20
+  from generate_series(1, 301) n
+  returning id
+)
+insert into public.project_analyses (project_id, summary, size, trades, model)
+select id, '[Essai]', 'petit', '[{"cfc": "9961", "confidence": "haute"}]'::jsonb, '[Essai]' from ajoutes;
+
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000b001","role":"authenticated"}', true) \g /dev/null
 
--- Écarter tout ce qui est sous une note (points 2 et 6), puis l'annuler. C a toutes les vraies entreprises sous 3 :
--- plus de 256 chantiers, bien au-delà du nombre de paquets de verrous.
+-- Écarter tout ce qui est sous une note (points 2 et 6), puis l'annuler, au-delà des 256 paquets de verrous.
 do $$
 declare
   c constant uuid := '00000000-0000-4000-8000-0000000031c0';

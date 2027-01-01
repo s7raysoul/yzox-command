@@ -349,9 +349,13 @@ begin
   from jsonb_array_elements(public.chantiers_page(null, 'signe', 500) -> 'lignes') l where l ->> 'titre' = '[Essai] Devis signé';
   assert ent = jsonb_build_array(jsonb_build_object('id', f, 'score', null, 'pertinence', null, 'active', true, 'cochee', false, 'non_cochee', 'peu_pertinente', 'objet', true,
     'decision', null, 'geste', null)), format('devis signé : %s', ent);
-  -- Chaque ligne de la page porte la liste (au moins une entreprise pour un chantier).
+  -- Le lot 13 montre aussi les nouveaux avis sans aucune entreprise concernée. La liste existe alors et vaut [].
+  -- Tous les autres chantiers de cette page, dont ceux de l'essai, portent au moins une entreprise.
   assert not exists (select 1 from jsonb_array_elements(public.chantiers_page() -> 'lignes') l
-    where jsonb_typeof(l -> 'entreprises_chantier') <> 'array' or jsonb_array_length(l -> 'entreprises_chantier') = 0),
+    where jsonb_typeof(l -> 'entreprises_chantier') is distinct from 'array'
+       or (jsonb_array_length(l -> 'entreprises_chantier') = 0
+           and (l ->> 'etape' is distinct from 'nouveau' or l ->> 'pertinence_max' is not null
+                or exists (select 1 from t_essai x where x.cle = l ->> 'cle')))),
     'page : entreprises sur chaque ligne';
 
   -- 7. Lot 13 : plus de groupe à mettre de côté. Les anciens chantiers du groupe sont Nouveau, rangés par note du tri (B2 et
