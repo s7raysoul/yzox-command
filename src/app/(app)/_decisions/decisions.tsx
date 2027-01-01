@@ -30,7 +30,7 @@ import {
 import { garderChantier, remettreATrier } from "./actions";
 import { DECIDE_ENTRE_TEMPS, TOUTES_AVAIENT_DECIDE } from "@/triage/gestes";
 import { avecEntreprise } from "@/chantiers/chantiers";
-import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
+import { useEntrepriseDuLien, useFiltresDuLien } from "@/kit/entreprise-du-lien";
 import { annulerPile, etatApresEchec, lettresANettoyer, messageApresAnnulation, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { datesPlusTard, permisVaud, plusTardPossiblePour } from "./plus-tard";
@@ -290,6 +290,7 @@ export function Decisions({
   const jetons = useRef(0);
   // L'entreprise d'un lien ?entreprise= obéi par l'écran : « Voir » mène à la page du chantier pour la même entreprise.
   const lienEntreprise = useEntrepriseDuLien();
+  const filtres = useFiltresDuLien();
   // Verrou immédiat par ligne pendant une écriture : deux appuis dans le même instant (avant que l'écran ne se redessine et ne
   // cache ✕ ✓ ou ne ferme le panneau) n'envoient jamais deux fois le même geste. Un geste rejoué en « Toutes » répondrait
   // « Toutes avaient déjà décidé », sans « Annuler », alors que le premier a écrit.
@@ -477,7 +478,7 @@ export function Decisions({
         entreprises: ids,
         texte: texteGarde(ligne, noms(ids)),
         // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
-        voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise),
+        voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise, filtres),
         ecrire: () => garderChantier(projectId, ids, optionsGeste(ligne, ids)),
         // Sur la page du chantier, la carte « La lettre de … » dit déjà « Elle se rédige… » : le message reste court (il ne la
         // couvre pas longtemps, et ne la répète pas).
@@ -494,7 +495,7 @@ export function Decisions({
         apres: (r) => setDemandeCartes((d) => ({ ids: r.ecrites?.length ? r.ecrites : (r.entreprises ?? ids), numero: (d?.numero ?? 0) + 1, accueil: accueilGarder(ligne.cle) })),
       });
     },
-    [decider, lienEntreprise, noms, optionsGeste],
+    [decider, filtres, lienEntreprise, noms, optionsGeste],
   );
 
   /** Un seul geste à la fois par ligne : rien pendant une écriture, rien dans la demi-seconde d'un appui sur la même ligne. */
@@ -710,7 +711,7 @@ export function Decisions({
       annuler,
       accueil: accueilGarder(cle),
       onFin: () => retirerSi(cle, jeton),
-      voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise),
+      voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise, filtres),
     };
     // Aucun message avant la réponse : la ligne dit « Enregistrement… » pendant l'écriture.
     void promesse.then((r) => {

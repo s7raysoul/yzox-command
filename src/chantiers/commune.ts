@@ -1,5 +1,6 @@
 import { quandCourt } from "./chantiers";
 import { communeLue, type LigneChantier } from "./rail";
+import { parametresFiltres, type FiltresChantiers } from "./type-chantier";
 
 // La liste d'une commune (lot 7a, migration 20261117300000) : son adresse, ce qu'on lit de l'adresse, ses mots (module pur).
 // Une commune va toujours avec son canton : Cressier NE n'est pas Cressier FR.
@@ -19,8 +20,8 @@ export function cleCommune(nom: string): string {
 }
 
 /** L'adresse de la liste d'une commune dans Chantiers (« Carouge (GE) » s'écrit « Carouge » : le canton est à part). */
-export function adresseCommune(commune: string, canton: string, entreprise?: string | null): string {
-  const q = new URLSearchParams({ commune: communeLue(commune) ?? commune.trim(), canton });
+export function adresseCommune(commune: string, canton: string, entreprise?: string | null, filtres: Partial<FiltresChantiers> = {}): string {
+  const q = new URLSearchParams({ commune: communeLue(commune) ?? commune.trim(), canton, ...parametresFiltres(filtres) });
   if (entreprise) q.set("entreprise", entreprise);
   return `/chantiers?${q.toString()}`;
 }
@@ -130,8 +131,8 @@ export function regleToutes(entrepriseChoisie: string | null): string | null {
  * La page suivante d'une commune (plus d'avis que n'en lit une page) : la même commune et le même canton, après la clé de la
  * dernière ligne montrée ; position : la place du premier avis de cette page (affichage seulement, « 501 à 854 »).
  */
-export function adresseSuiteCommune(commune: string, canton: string, entreprise: string | null | undefined, cle: string, position: number): string {
-  const q = new URLSearchParams(adresseCommune(commune, canton, entreprise).split("?")[1]);
+export function adresseSuiteCommune(commune: string, canton: string, entreprise: string | null | undefined, cle: string, position: number, filtres: Partial<FiltresChantiers> = {}): string {
+  const q = new URLSearchParams(adresseCommune(commune, canton, entreprise, filtres).split("?")[1]);
   q.set("apres", cle);
   q.set("p", String(position));
   return `/chantiers?${q.toString()}`;
@@ -154,8 +155,9 @@ export function retourCommune(
   depuis: string | null,
   lieu: { commune: string | null; canton: string | null } | null | undefined,
   entreprise?: string | null,
+  filtres?: Partial<FiltresChantiers>,
 ): { href: string; label: string; arriere: true } | null {
   if (depuis !== DEPUIS_COMMUNE || !lieu?.commune?.trim() || !lieu.canton) return null;
   const voulue = communeDemandee(lieu.commune, lieu.canton);
-  return voulue ? { href: adresseCommune(voulue.commune, voulue.canton, entreprise), label: "la commune", arriere: true } : null;
+  return voulue ? { href: adresseCommune(voulue.commune, voulue.canton, entreprise, filtres), label: "la commune", arriere: true } : null;
 }

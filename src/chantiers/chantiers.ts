@@ -14,6 +14,7 @@ import {
   ilManquePrix,
 } from "./aujourdhui";
 import { ETAPES, HORS_RAIL, type Etape, type HorsRail, type LigneChantier } from "./rail";
+import { lireNoteChantier, lireTypeChantier, parametresFiltres, type FiltresChantiers } from "./type-chantier";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Liste des chantiers par étape et page d'un chantier (module pur, lot 3) : ce que chaque ligne et chaque page disent, en
@@ -156,8 +157,8 @@ export function nombreAutre(c: { horsRail: Record<HorsRail, number>; finProche: 
  * Adresse d'une étape ou d'une liste. entreprise : le ?entreprise= de la liste (lien d'un récapitulatif), gardé tel quel d'une
  * étape à l'autre ; n : le nombre de lignes à lire (« Voir la suite »).
  */
-export function lienListe(cible: { etape: Etape } | { liste: AutreListe }, entreprise?: string | null, n?: number) {
-  const q = new URLSearchParams("etape" in cible ? { etape: cible.etape } : { liste: cible.liste });
+export function lienListe(cible: ({ etape: Etape } | { liste: AutreListe }) & Partial<FiltresChantiers>, entreprise?: string | null, n?: number) {
+  const q = new URLSearchParams({ ...("etape" in cible ? { etape: cible.etape } : { liste: cible.liste }), ...parametresFiltres(cible) });
   if (n) q.set("n", String(n));
   if (entreprise) q.set("entreprise", entreprise);
   return `/chantiers?${q.toString()}`;
@@ -167,10 +168,10 @@ export function lienListe(cible: { etape: Etape } | { liste: AutreListe }, entre
  * Un ancien lien de la liste des projets (`?etat=gardes`, renvoyé de /projets) : l'adresse de la liste qui fait ce travail
  * aujourd'hui, pour que l'adresse dise l'étape ; null si l'adresse n'en porte pas (ou dit déjà l'étape ou la liste).
  */
-export function adresseDepuisAncienFiltre(recherche: { etat?: unknown; etape?: unknown; liste?: unknown }, entreprise?: string | null): string | null {
+export function adresseDepuisAncienFiltre(recherche: { etat?: unknown; etape?: unknown; liste?: unknown; type?: unknown; note?: unknown }, entreprise?: string | null): string | null {
   if (recherche.etape !== undefined || recherche.liste !== undefined) return null;
   const cible = depuisAncienFiltre(recherche.etat);
-  return cible ? lienListe(cible, entreprise) : null;
+  return cible ? lienListe({ ...cible, type: lireTypeChantier(recherche.type), note: lireNoteChantier(recherche.note) }, entreprise) : null;
 }
 
 /** Une étape vide : ce qui la remplira, sans reproche, et le geste qui y mène. */
@@ -610,8 +611,13 @@ export function nomLigne(l: Pick<LigneChantier, "commune" | "client" | "titre" |
 }
 
 /** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis (page v4, lot 5). */
-export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">, depuis?: string | null, entreprise?: string | null) {
-  if (l.projectId) return avecEntreprise(`/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`, entreprise);
+export function lienChantier(
+  l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">,
+  depuis?: string | null,
+  entreprise?: string | null,
+  filtres?: Partial<FiltresChantiers>,
+) {
+  if (l.projectId) return avecEntreprise(`/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`, entreprise, filtres);
   if (l.quoteId) return lienDuDevis(l.quoteId, depuis);
   return null;
 }
@@ -619,11 +625,13 @@ export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "e
 /**
  * L'adresse d'un chantier ouvert depuis une liste montrée par un lien ?entreprise= (récapitulatif) : le lien suit, pour que la
  * page du chantier montre la même entreprise que la liste (une seule vérité par écran, § 2.9 : sans changer le choix de
- * l'appareil). Sans lien : l'adresse telle quelle.
+ * l'appareil). Le type et la note permettent de revenir à la sélection sans historique.
  */
-export function avecEntreprise(href: string, entreprise: string | null | undefined): string {
-  if (!entreprise || !href.startsWith("/chantiers/")) return href;
-  return `${href}${href.includes("?") ? "&" : "?"}entreprise=${encodeURIComponent(entreprise)}`;
+export function avecEntreprise(href: string, entreprise: string | null | undefined, filtres: Partial<FiltresChantiers> = {}): string {
+  if (!href.startsWith("/chantiers/") || (!entreprise && !filtres.type && !filtres.note)) return href;
+  const params = new URLSearchParams(parametresFiltres(filtres));
+  if (entreprise) params.set("entreprise", entreprise);
+  return `${href}${href.includes("?") ? "&" : "?"}${params}`;
 }
 
 // ——— La page d'un chantier ———

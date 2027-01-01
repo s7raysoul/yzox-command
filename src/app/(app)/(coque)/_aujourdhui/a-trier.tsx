@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
 import { delaiCourt, ecartJours, finEnqueteCourte, jourDelaiOffre, jourMois, jourRelatif, lotsEnClair, motBlocage, titreAffiche } from "@/chantiers/aujourdhui";
 import { avecEntreprise, lignesDevis, nomDevis } from "@/chantiers/chantiers";
-import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
+import { useEntrepriseDuLien, useFiltresDuLien } from "@/kit/entreprise-du-lien";
 import type { LigneChantier, NoteCle } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
@@ -96,6 +96,7 @@ export function LignesADecider({
 }) {
   const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe, idChoisie, decidable } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
+  const filtres = useFiltresDuLien();
   const vues = affichees(lignes, max, liste);
   const echeances = vues.map(({ ligne }) =>
     groupes === "note" ? (surTuile ? null : titreNote(ligne.noteTri, parNote)) : avecDelai || surTuile ? null : echeanceDe(ligne, jour),
@@ -146,7 +147,7 @@ export function LignesADecider({
         objet={objet}
         precision={precision}
         entreprises={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : null) : (notes ?? (qui || null))}
-        href={ligne.projectId ? avecEntreprise(`/chantiers/${ligne.projectId}?depuis=${depuis}`, lienEntreprise) : undefined}
+        href={ligne.projectId ? avecEntreprise(`/chantiers/${ligne.projectId}?depuis=${depuis}`, lienEntreprise, filtres) : undefined}
         ecarter={{ label: `Écarter ${lieu}`, onClick: () => ecarter(ligne, index, liste) }}
         garder={{ label: `Garder ${lieu}${qui && (idChoisie || ligne.notes.length === 0) ? ` pour ${qui}` : ""}`, onClick: () => garder(ligne, index, liste) }}
         decision={enPlace?.decision ?? null}

@@ -74,6 +74,10 @@ test("un chantier ouvert depuis une commune y ramène, même sans historique ; a
     arriere: true,
   });
   assert.equal(retourCommune("chantiers:commune", { commune: "Carouge (GE)", canton: "GE" }, "e1")?.href, "/chantiers?commune=Carouge&canton=GE&entreprise=e1");
+  assert.equal(
+    retourCommune("chantiers:commune", { commune: "Cressier", canton: "NE" }, "e1", { type: "enquete", note: 3 })?.href,
+    "/chantiers?commune=Cressier&canton=NE&type=enquete&note=3&entreprise=e1",
+  );
   assert.equal(retourCommune("chantiers:nouveau", { commune: "Cressier", canton: "NE" }), null);
   assert.equal(retourCommune("chantiers:commune", { commune: null, canton: "NE" }), null);
   assert.equal(retourCommune("chantiers:commune", { commune: "Zurich", canton: "ZH" }), null);

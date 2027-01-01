@@ -195,6 +195,14 @@ test("lien d'un chantier : sa page, avec d'où l'on vient ; un devis sans chanti
   assert.equal(lienChantier(ligne({ projectId: null, quoteId: "q1", entreprises: ["c1"] })), "/chantiers/devis/q1");
 });
 
+test("la fiche conserve la liste, le type, la note et l'entreprise, sans transmettre les filtres à un devis indépendant", () => {
+  const filtres = { type: "enquete", note: 4 } as const;
+  assert.equal(lienChantier(ligne(), "chantiers:garde", "c1", filtres), "/chantiers/p1?depuis=chantiers:garde&type=enquete&note=4&entreprise=c1");
+  assert.equal(lienChantier(ligne(), "chantiers:ecarte", null, filtres), "/chantiers/p1?depuis=chantiers:ecarte&type=enquete&note=4");
+  assert.equal(lienChantier(ligne(), null, "toutes", { type: "appel_offres" }), "/chantiers/p1?type=appel_offres&entreprise=toutes");
+  assert.equal(lienChantier(ligne({ projectId: null, quoteId: "q1" }), null, "c1", filtres), "/chantiers/devis/q1");
+});
+
 test("la promesse : le nombre d'une étape est le nombre de lignes montrées, pour toutes les entreprises et pour une seule", async () => {
   const { lirePage } = await import("./lecture");
   const { ecartsEtapes, rangerChantiers } = await import("./chantiers");
